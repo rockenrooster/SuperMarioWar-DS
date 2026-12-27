@@ -1,5 +1,7 @@
 #include "MI_TeamSelect.h"
 
+#include "plat/Pads.hpp"
+
 #include "gfx.h"
 #include "Game.h"
 #include "GameValues.h"
@@ -12,6 +14,7 @@ extern CGameValues game_values;
 extern CResourceManager* rm;
 
 extern SkinList *skinlist;
+extern SDL_Surface* blitdest;
 
 /**************************************
  * MI_TeamSelect Class
@@ -20,9 +23,8 @@ extern SkinList *skinlist;
 MI_TeamSelect::MI_TeamSelect(gfxSprite * spr_background_ref, short x, short y) :
     UI_Control(x, y)
 {
+    ShowOnTop();
     spr = spr_background_ref;
-    miImage = new MI_Image(spr, m_pos.x, m_pos.y, 0, 0, 416, 256, 1, 1, 0);
-
     for (short iTeam = 0; iTeam < 4; iTeam++) {
         iTeamCounts[iTeam] = game_values.teamcounts[iTeam];
 
@@ -39,7 +41,6 @@ MI_TeamSelect::MI_TeamSelect(gfxSprite * spr_background_ref, short x, short y) :
 
 MI_TeamSelect::~MI_TeamSelect()
 {
-    delete miImage;
 }
 
 void MI_TeamSelect::Update()
@@ -57,51 +58,101 @@ void MI_TeamSelect::Update()
     }
 }
 
+//Two people on one console: each has half of its buttons
+static bool SharedConsole()
+{
+    int iHumans = 0;
+    for (const short iControl : game_values.playercontrol)
+        iHumans += iControl == 1;
+    return iHumans > plat::consoles;
+}
+
+const std::string* MI_TeamSelect::Title() const
+{
+    static const std::string title = "Teams and Characters";
+    return &title;
+}
+
+const char* MI_TeamSelect::Hint() const
+{
+    return SharedConsole() ? "Ready: L,  R     Back: SELECT, START" : fAllReady ? "A  Go on     B  Change" : "D-Pad  Change   X  Any   A  Ready";
+}
+
 void MI_TeamSelect::Draw()
 {
-    if (!m_visible)
-        return;
-
-    miImage->Draw();
-
-    short iPlayerCount = 0;
-
-    for (short iPlayer = 0; iPlayer < 4; iPlayer++) {
-        if (game_values.playercontrol[iPlayer] > 0)
-            iPlayerCount++;
-    }
+    //DS port: the four teams fill the upper screen; the names are below (Cells)
+    const SDL_Rect rBackground {0, 0, 416, 208};
+    spr->drawStretch(rBackground, blitdest, {0, 90, 640, 320});
+    rm->menu_font_large.drawCentered(320, 26, "Choose Your Team");
+    if (fAllReady)
+        rm->menu_font_small.drawCentered(320, 428, SharedConsole() ? "Press L or R to go on" : "Press A to go on");
 
     for (short iTeam = 0; iTeam < 4; iTeam++) {
         for (short iTeamItem = 0; iTeamItem < iTeamCounts[iTeam]; iTeamItem++) {
-            short iPlayerID = iTeamIDs[iTeam][iTeamItem];
-
+            const short iPlayerID = iTeamIDs[iTeam][iTeamItem];
+            const int iX = iTeam * 148 + 28 + 32, iY = 135 + iTeamItem * 82;
             if (game_values.randomskin[iPlayerID])
-                spr->draw(iTeam * 96 + 43 + m_pos.x, iTeamItem * 36 + 52 + m_pos.y, {416, fReady[iPlayerID] ? 0 : iRandomAnimationFrame, 42, 32});
+                spr->drawStretch({416, fReady[iPlayerID] ? 0 : iRandomAnimationFrame, 42, 32}, blitdest, {iX, iY + 8, 80, 62});
             else
-                rm->spr_player[iPlayerID][fReady[iPlayerID] ? 0 : iAnimationFrame].draw(iTeam * 96 + 48 + m_pos.x, iTeamItem * 36 + 52 + m_pos.y, {0, 0, 32, 32});
-
-            rm->spr_menu_boxed_numbers.draw(iTeam * 96 + 44 + m_pos.x, iTeamItem * 36 + 72 + m_pos.y, {iPlayerID * 16, game_values.colorids[iPlayerID] * 16, 16, 16});
-        }
-
-        if (game_values.playercontrol[iTeam] > 0) {
-            rm->spr_player_select_ready.draw(iTeam * 160 + 16, 368, {0, 0, 128, 96});
-
-            rm->spr_menu_boxed_numbers.draw(iTeam * 160 + 32, 388, {iTeam * 16, game_values.colorids[iTeam] * 16, 16, 16});
-            rm->menu_font_small.drawChopRight(iTeam * 160 + 52, 404 - rm->menu_font_small.getHeight(), 80, game_values.randomskin[iTeam] ? "Random" : skinlist->at(game_values.skinids[iTeam]).name.c_str());
-
-            rm->spr_player_select_ready.draw(iTeam * 160 + 64, 408, {128, (!fReady[iTeam] ? 0 : (game_values.playercontrol[iTeam] == 1 ? 32 : 64)), 34, 32});
+                rm->spr_player[iPlayerID][fReady[iPlayerID] ? 0 : iAnimationFrame].drawStretch({0, 0, 32, 32}, blitdest, {iX, iY, 80, 80});
+            rm->spr_menu_boxed_numbers.drawStretch({iPlayerID * 16, game_values.colorids[iPlayerID] * 16, 16, 16}, blitdest, {iX - 28, iY + 38, 40, 40});
         }
     }
+}
 
-    if (fAllReady) {
-        rm->menu_plain_field.draw(m_pos.x + 108, m_pos.y + App::screenHeight * 0.47f, {0, 160, 100, 32});
-        rm->menu_plain_field.draw(m_pos.x + 208, m_pos.y + App::screenHeight * 0.47f, {412, 160, 100, 32});
-        rm->menu_font_large.drawCentered(App::screenWidth/2, m_pos.y + App::screenHeight * 0.48f, "Continue");
+void MI_TeamSelect::Cells(std::vector<UI_Cell>& cells)
+{
+    for (short iPlayer = 0; iPlayer < 4; iPlayer++) {
+        if (game_values.playercontrol[iPlayer] == 0)
+            continue;
+        UI_Cell cell;
+        cell.kind = UI_Cell::Card;
+        cell.control = this;
+        cell.part = cell.player = iPlayer;
+        cell.on = fReady[iPlayer];
+        cell.level = game_values.colorids[iPlayer];
+        cell.label = game_values.randomskin[iPlayer] ? "Random" : skinlist->at(game_values.skinids[iPlayer]).name;
+        cell.value = game_values.playercontrol[iPlayer] == 2 ? "Computer" : fReady[iPlayer] ? "Ready!" : "Choosing";
+        cell.joined = cells.size() % 2;
+        cells.push_back(std::move(cell));
+    }
+
+    //Room for the most important buttons
+    if (cells.size() > 2)
+        return;
+    static const char* const alone[] = {"In the match", "D-Pad: move     A: jump", "Hold X: run, pick up, throw", "L: use the stored item"};
+    static const char* const shared[] = {"In the match", "Left: D-Pad, Up jumps, L runs", "Right: Y and A, X jumps, R runs", "Items: SELECT, START"};
+    for (int i = 0; i < 4; i++) {
+        UI_Cell cell;
+        cell.kind = UI_Cell::Text;
+        cell.control = this;
+        cell.on = i == 0;
+        cell.label = (SharedConsole() ? shared : alone)[i];
+        cells.push_back(std::move(cell));
     }
 }
 
 MenuCodeEnum MI_TeamSelect::SendInput(CPlayerInput * playerInput)
 {
+    //A touched card is that player's A, or B if the player is ready already
+    for (const CPlayerInput::Tap& tap : playerInput->taps) {
+        if (!tap.fPressed)
+            continue;
+        if (tap.iAction == CPlayerInput::TAP_BACK) {
+            fModifying = false;
+            return MENU_CODE_BACK_TO_MATCH_SELECTION_MENU;
+        }
+        short iCard = 0;
+        for (short iPlayer = 0; iPlayer < 4; iPlayer++) {
+            if (game_values.playercontrol[iPlayer] > 0 && iCard++ == tap.iCell) {
+                if (game_values.playercontrol[iPlayer] == 1 && fReady[iPlayer] && !fAllReady)
+                    playerInput->outputControls[iPlayer].menu_cancel.fPressed = true;
+                else
+                    playerInput->outputControls[iPlayer].menu_select.fPressed = true;
+            }
+        }
+    }
+
     for (short iPlayer = 0; iPlayer < 4; iPlayer++) {
         COutputControl * playerKeys = &game_values.playerInput.outputControls[iPlayer];
 

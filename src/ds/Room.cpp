@@ -31,15 +31,13 @@ std::vector<uint8_t> mine;                             // this console's setting
 std::vector<uint16_t> outgoing, incoming;
 
 void message() {
-    char text[160];
     switch (step) {
     case Step::Choose:
-        snprintf(text, sizeof text, "%s\n%s\n\nBoth consoles need the\nsame version of this game.\n\nUp Down, A choose, B back", choice ? "Open a room" : "> Open a room <", choice ? "> Join a room <" : "Join a room");
-        lowerMessage("Wireless", text);
+        lowerMessage("Wireless Play", "Two consoles with the\nsame version of this game.", { { "Open a Room", KEY_L }, { "Join a Room", KEY_R }, { "Back", KEY_B } }, choice);
         break;
-    case Step::Host: lowerMessage("Room open", "\nWaiting for the other\nplayer to join...\n\n\nB  Back"); break;
+    case Step::Host: lowerMessage("Room open", "\nWaiting for the other\nplayer to join...", { { "Back", KEY_B } }); break;
     case Step::Join: lowerMessage("Join a room", net::state() == net::State::WrongVersion
-        ? "\nThe other console has another\nversion of this game.\n\n\nB  Back" : "\nLooking for a room...\n\n\n\nB  Back"); break;
+        ? "\nThe other console has another\nversion of this game." : "\nLooking for a room...", { { "Back", KEY_B } }); break;
     case Step::Ended: break;
     default: lowerMessage("", "");
     }
@@ -51,7 +49,7 @@ void end(const char* why) {
     plat::consoles = 1;
     plat::thisConsole = 0;
     step = Step::Ended;
-    lowerMessage("Wireless", why);
+    lowerMessage("Wireless", why, { { "Go On", KEY_A } });
     game_reset(&mine, seed ^ blanks);
 }
 
@@ -99,7 +97,7 @@ bool settingsTick(const uint16_t in[2]) {
 }
 } // namespace
 
-bool roomFrame(uint32_t down, uint32_t held) {
+bool roomFrame(uint32_t down, uint32_t held, uint32_t touched) {
     if (step == Step::Off) {
         if (!plat::linkRequested()) return true;
         choice = false;
@@ -118,10 +116,11 @@ bool roomFrame(uint32_t down, uint32_t held) {
     if (step == Step::Choose) {
         if (down & (KEY_UP | KEY_DOWN)) { choice = !choice; message(); }
         if (down & KEY_B) go(Step::Off);
-        if (down & KEY_A) {
+        if (down & (KEY_L | KEY_R)) choice = down & KEY_R;   // the buttons on the screen
+        if (down & (KEY_A | KEY_L | KEY_R)) {
             mine = game_settings();
             seed = blanks * 2654435761u ^ REG_VCOUNT;
-            if (!net::start(!choice, BUILD_ID)) { step = Step::Ended; lowerMessage("Wireless", "\nThe radio of this console\ndoes not start."); }
+            if (!net::start(!choice, BUILD_ID)) { step = Step::Ended; lowerMessage("Wireless", "\nThe radio of this console\ndoes not start.", { { "Go On", KEY_A } }); }
             else go(choice ? Step::Join : Step::Host);
         }
         return false;
@@ -138,18 +137,18 @@ bool roomFrame(uint32_t down, uint32_t held) {
 
     // Settings, Playing
     if (plat::linkRequested()) {                       // "Multiplayer" again: both leave together
-        end("\nThe wireless game has ended.\n\nA  Continue");
+        end("\nThe wireless game has ended.");
         return false;
     }
     uint16_t in[2];
     const uint16_t pad = step == Step::Settings
         ? (net::localPlayer() == 0 && tick < outgoing.size() ? outgoing[tick] : 0)
-        : padOf(held);
+        : padOf(held, touched);
     if (!net::exchange(tick, pad, in)) {
         switch (net::state()) {
         case net::State::Lost: case net::State::Linked: case net::State::Hosting: case net::State::Searching:
-            end("\nThe other player is gone.\n\nA  Continue"); return false;
-        case net::State::Desync: end("\nThe consoles got out of step.\nThis should not happen.\n\nA  Continue"); return false;
+            end("\nThe other player is gone."); return false;
+        case net::State::Desync: end("\nThe consoles got out of step.\nThis should not happen."); return false;
         default: break;
         }
         if (++waiting == 45 && step == Step::Playing) { waitShown = true; lowerMessage("Wireless", "\nWaiting for the\nother console..."); }

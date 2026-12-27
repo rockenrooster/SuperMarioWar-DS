@@ -1,4 +1,9 @@
 #include "MI_World.h"
+#include "MapTitles.h"
+
+#include "plat/Draw.hpp"
+
+#include <algorithm>
 
 #include "eyecandy.h"
 #include "FileList.h"
@@ -26,6 +31,7 @@ extern short LookupTeamID(short id);
 MI_World::MI_World()
     : UI_Control(0, 0)
 {
+    ShowOnTop();
     rectSrcSurface.x = 0;
     rectSrcSurface.y = 0;
     rectSrcSurface.w = 768;
@@ -114,7 +120,7 @@ void MI_World::DisplayTeamControlAnnouncement()
     else
         sprintf(szMessage, "Team %d Is In Control", iControllingTeam + 1);
 
-    m_parentMenu->AddEyeCandy<EC_Announcement>(&rm->menu_font_large, &rm->spr_announcementicons, szMessage, game_values.colorids[iControllingPlayerId], 120, 100);
+    m_parentMenu->AddEyeCandy<EC_Announcement>(&rm->menu_font_small, &rm->spr_announcementicons, szMessage, game_values.colorids[iControllingPlayerId], 120, 100);
 }
 
 void MI_World::SetCurrentStageToCompleted(short iWinningTeam)
@@ -382,6 +388,87 @@ void MI_World::RepositionMapImage()
 }
 
 
+//The team whose items are shown: this console's first player's, or any
+short MI_World::ShownTeam() const
+{
+    short iShown = -1;
+    for (short iTeam = 0; iTeam < 4; iTeam++) {
+        if (iStateTransition[iTeam] == 3 && (iShown < 0 || iTeam == iControllingTeam))
+            iShown = iTeam;
+    }
+    return iShown;
+}
+
+const std::string* MI_World::Title() const
+{
+    static std::string title;
+    const short iTeam = ShownTeam();
+    if (iTeam >= 0) {
+        const int iPages = (game_values.worldpowerupcount[iTeam] + 7) / 8;
+        title = iPages > 1 ? "Items " + std::to_string(iItemPage[iTeam] + 1) + "/" + std::to_string(iPages) : "Items";
+    } else {
+        title = mapTitle(g_worldmap.GetWorldName());
+    }
+    return &title;
+}
+
+const char* MI_World::Hint() const
+{
+    if (ShownTeam() >= 0)
+        return "A  Use     X  Close";
+    return game_values.teamcounts[iControllingTeam] && game_values.playercontrol[iControllingPlayerId] == 1 ? "D-Pad  Walk   A  Play   X  Items" : "X  Items     B  Leave";
+}
+
+void MI_World::Cells(std::vector<UI_Cell>& cells)
+{
+    const short iTeam = ShownTeam();
+    if (iTeam >= 0) {
+        const short iStart = iItemPage[iTeam] * 8;
+        for (short iItem = iStart; iItem < iStart + 8 && iItem < game_values.worldpowerupcount[iTeam]; iItem++) {
+            const short iPowerup = game_values.worldpowerups[iTeam][iItem];
+            UI_Cell cell;
+            cell.kind = UI_Cell::Item;
+            cell.control = this;
+            cell.part = iItem - iStart;
+            cell.joined = cell.part % 2;
+            cell.selected = cell.part == iItemCol[iTeam];
+            cell.icon = iPowerup < NUM_POWERUPS ? ICON_ITEM + iPowerup : ICON_WORLD + iPowerup - NUM_POWERUPS;
+            cell.label = powerupName(iPowerup);
+            cells.push_back(std::move(cell));
+        }
+        if (cells.empty()) {
+            UI_Cell cell;
+            cell.kind = UI_Cell::Info;
+            cell.control = this;
+            cell.label = "No items yet";
+            cells.push_back(std::move(cell));
+        }
+        return;
+    }
+
+    for (short iTeam = 0; iTeam < 4 && game_values.teamcounts[iTeam] > 0; iTeam++) {
+        const short iFirst = game_values.teamids[iTeam][0];
+        UI_Cell cell;
+        cell.kind = UI_Cell::Info;
+        cell.control = this;
+        cell.part = iTeam;
+        cell.on = iTeam == iControllingTeam;
+        cell.icon = ICON_NUMBER + game_values.colorids[iFirst] * 4 + iFirst;
+        cell.label = game_values.teamcounts[iTeam] == 1 ? "Player " + std::to_string(iFirst + 1) : "Team " + std::to_string(iTeam + 1);
+        cell.value = std::to_string(game_values.tournament_scores[iTeam].total) + " points";
+        cells.push_back(std::move(cell));
+    }
+    if (game_values.worldpointsbonus >= 0) {
+        UI_Cell cell;
+        cell.kind = UI_Cell::Info;
+        cell.control = this;
+        cell.icon = ICON_WORLD + 9 + game_values.worldpointsbonus;
+        cell.label = "Next stage";
+        cell.value = powerupName(NUM_POWERUPS + 9 + game_values.worldpointsbonus);
+        cells.push_back(std::move(cell));
+    }
+}
+
 void MI_World::Draw()
 {
     if (!m_visible)
@@ -398,7 +485,12 @@ void MI_World::Draw()
     rectSrcSurface = {iSrcOffsetX, iSrcOffsetY, iDrawWidth, iDrawHeight};
     rectDstSurface = {iDstOffsetX, iDstOffsetY, iDrawWidth, iDrawHeight};
 
-    g_worldmap.DrawWindow(iMapOffsetX, iMapOffsetY, {0, 0, App::screenWidth, App::screenHeight}, iAnimationFrame);
+    //DS port: 512 x 384 around the player fill the screen, so a tile has 16 pixels
+    iViewX = std::clamp(iPlayerDrawPos.x + iMapOffsetX + 16 - 256, 0, App::screenWidth - 512);
+    iViewY = std::clamp(iPlayerDrawPos.y + iMapOffsetY + 16 - 192, 0, App::screenHeight - 384);
+    plat::setView(5, 4, iViewX, iViewY);
+
+    g_worldmap.DrawWindow(iMapOffsetX, iMapOffsetY, {iViewX, iViewY, 512, 384}, iAnimationFrame);
 
            //Draw the world, vehicles and player
     g_worldmap.Draw(iMapOffsetX, iMapOffsetY, iState == -1 && !fUsingCloud, iSleepTurns > 0);
@@ -407,11 +499,7 @@ void MI_World::Draw()
     if (fUsingCloud && iState == -1)
         rm->spr_worlditems.draw(iPlayerDrawPos.x + iMapOffsetX, iPlayerDrawPos.y + iMapOffsetY, {32, 0, 32, 32});
 
-           //If a points modifier is in place, display it
-    if (game_values.worldpointsbonus >= 0) {
-        rm->spr_worlditems.draw(603, 5, {(game_values.worldpointsbonus + 9) << 5, 0, 32, 32});
-    }
-
+       
            //Draw the teleport/warp stars effect
     if (iState == -2 || iState >= 4) {
         for (short iStar = 0; iStar < 10; iStar++) {
@@ -423,51 +511,7 @@ void MI_World::Draw()
         }
     }
 
-           //If the item selector for a player is displayed
-    if (iNumPopups > 0) {
-        //Draw Spots and Stored Powerups
-        short iPlayerCount = 0;
-        for (short iCountPlayers = 0; iCountPlayers < 4; iCountPlayers++) {
-            iPlayerCount += game_values.teamcounts[iCountPlayers];
-        }
-
-        short iStoredPowerupBoxX = 296 - 48 * (iPlayerCount - 1);
-        for (short iTeamStore = 0; iTeamStore < 4; iTeamStore++) {
-            for (short iMemberStore = 0; iMemberStore < game_values.teamcounts[iTeamStore]; iMemberStore++) {
-                short iPlayerId = game_values.teamids[iTeamStore][iMemberStore];
-
-                rm->spr_worlditempopup.draw(iStoredPowerupBoxX, iStoredItemPopupDrawY, {game_values.colorids[iPlayerId] * 48, 256, 48, 48});
-
-                rm->spr_storedpoweruplarge.draw(iStoredPowerupBoxX + 8, iStoredItemPopupDrawY + 8, {game_values.storedpowerups[iPlayerId] << 5, 0, 32, 32});
-
-                iStoredPowerupBoxX += 96;
-            }
-        }
-
-        for (short iTeam = 0; iTeam < 4; iTeam++) {
-            if (iStateTransition[iTeam] != 0) {
-                short iColorId = game_values.colorids[game_values.teamids[iTeam][0]];
-                rm->spr_worlditempopup.draw(0, 448 - iItemPopupDrawY[iTeam] - iPopupOffsetsCurrent[iTeam], {0, iColorId * 64 + 32 - iItemPopupDrawY[iTeam], 320, iItemPopupDrawY[iTeam] << 1});
-                rm->spr_worlditempopup.draw(320, 448 - iItemPopupDrawY[iTeam] - iPopupOffsetsCurrent[iTeam], {192, iColorId * 64 + 32 - iItemPopupDrawY[iTeam], 320, iItemPopupDrawY[iTeam] << 1});
-
-                if (iStateTransition[iTeam] == 3) {
-                    short iNumPowerups = game_values.worldpowerupcount[iTeam];
-
-                    if (iNumPowerups > 0)
-                        rm->spr_worlditempopup.draw(iItemCol[iTeam] * 52 + 114, 424 - iPopupOffsetsCurrent[iTeam], {iColorId * 48, 256, 48, 48});
-
-                    short iStartItem = iItemPage[iTeam] << 3;
-                    for (short iItem = iStartItem; iItem < iStartItem + 8 && iItem < iNumPowerups; iItem++) {
-                        short iPowerup = game_values.worldpowerups[iTeam][iItem];
-                        if (iPowerup >= NUM_POWERUPS)
-                            rm->spr_worlditems.draw((iItem - iItemPage[iTeam] * 8) * 52 + 122, 432 - iPopupOffsetsCurrent[iTeam], {(iPowerup - NUM_POWERUPS) << 5, 0, 32, 32});
-                        else
-                            rm->spr_storedpoweruplarge.draw((iItem - iItemPage[iTeam] * 8) * 52 + 122, 432 - iPopupOffsetsCurrent[iTeam], {iPowerup << 5, 0, 32, 32});
-                    }
-                }
-            }
-        }
-    }
+    plat::setView();
 
     if (iState == 4 || iState == 5) {
         rm->menu_shade.setalpha((Uint8)iScreenfade);
@@ -499,6 +543,20 @@ MenuCodeEnum MI_World::SendInput(CPlayerInput * playerInput)
     }
 
     short iPlayerState = g_worldmap.GetPlayerState();
+
+    for (const CPlayerInput::Tap& tap : playerInput->taps) {
+        if (!tap.fPressed || tap.iPlayer < 0)
+            continue;
+        COutputControl& keys = playerInput->outputControls[tap.iPlayer];
+        const short iTeam = LookupTeamID(tap.iPlayer);
+        const bool fItems = iTeam >= 0 && iStateTransition[iTeam] == 3;
+        if (tap.iAction == CPlayerInput::TAP_BACK) {
+            (fItems ? keys.menu_random : keys.menu_cancel).fPressed = true;
+        } else if (fItems && iItemPage[iTeam] * 8 + tap.iCell < game_values.worldpowerupcount[iTeam]) {
+            iItemCol[iTeam] = tap.iCell;
+            keys.menu_select.fPressed = true;
+        }
+    }
 
            //Handle AI movement
     bool fNeedAiControl = false;
@@ -970,5 +1028,5 @@ void MI_World::UseCloud(bool fUseCloud)
     ifSoundOnPlay(rm->sfx_transform);
 
     const Vec2s iPlayerDrawPos = g_worldmap.GetPlayerPosition();
-    m_parentMenu->AddEyeCandy<EC_SingleAnimation>(&rm->spr_poof, iPlayerDrawPos.x + iMapOffsetX - 8, iPlayerDrawPos.y + iMapOffsetY - 8, 4, 5);
+    m_parentMenu->AddEyeCandy<EC_SingleAnimation>(&rm->spr_poof, (iPlayerDrawPos.x + iMapOffsetX - iViewX) * 5 / 4, (iPlayerDrawPos.y + iMapOffsetY - iViewY) * 5 / 4, 4, 5);
 }

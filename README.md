@@ -39,13 +39,15 @@ with its content:
 - **Worlds, tours and tournaments,** with the bonus houses and the bonus wheel.
 - **110 characters,** four teams, and computer players in five strengths.
 - **Every item, block, enemy and hazard,** both graphics packs, all music and sounds.
+- **Made for the DS:** menus and scores on the lower screen, big enough to read and to touch. Alone
+  on a DS, the camera follows you and a small map shows the rest; two on one DS see the whole arena.
 - **Smooth:** 60 frames a second in the emulator, on every map.
 
 <table>
   <tr>
     <td align="center"><img src="docs/pictures/world.png" alt="A world map" width="256"><br><sub>Worlds</sub></td>
     <td align="center"><img src="docs/pictures/share.png" alt="Two players choose their characters on one DS" width="256"><br><sub>Two players on one DS</sub></td>
-    <td align="center"><img src="docs/pictures/modes.png" alt="A match of Tag" width="256"><br><sub>One of 22 modes: Tag</sub></td>
+    <td align="center"><img src="docs/pictures/modes.png" alt="The settings of a match, with its map" width="256"><br><sub>22 modes, 290 maps</sub></td>
   </tr>
 </table>
 
@@ -63,10 +65,11 @@ DS flashcart, or open it in [melonDS](https://melonds.kuribo64.net/).
 | **Run, pick up, throw** | hold X or Y | hold L | hold R |
 | **Drop down, enter a pipe** | D-pad down | D-pad down | B |
 | **Use the stored item** | L or R | SELECT | START |
-| **Pause** | START | touch the lower screen's left half | the same |
-| **Leave the match** | SELECT | touch its right half | the same |
+| **Pause** | START, or touch **Pause** | touch **Pause** | the same |
+| **Leave the match** | SELECT, or touch **Leave** | touch **Leave** | the same |
 
-The lower screen shows the buttons for where you are. You can change them under **Controls**.
+All menus are on the lower screen: use the buttons or the stylus. Left and right change a value.
+You can change the buttons under **Controls**.
 Hold the button for a higher jump. A running jump goes higher still.
 
 ## Play over wireless
@@ -74,8 +77,8 @@ Hold the button for a higher jump. A running jump goes higher still.
 Two consoles with the same version of the ROM. Each can have one or two players, and
 computer players fill up the rest. There is no access point, internet or setup involved.
 
-1. Both choose **Multiplayer** in the main menu.
-2. One chooses **Open a room**, the other **Join a room**.
+1. Both choose **Wireless Play** in the main menu.
+2. One chooses **Open a Room**, the other **Join a Room**.
 3. Both consoles start again at the main menu, now linked: everything you choose happens on
    both. The first console's settings count.
 

@@ -14,6 +14,9 @@ class MI_TeamSelect : public UI_Control
 
 		void Update() override;
 		void Draw() override;
+		void Cells(std::vector<UI_Cell>& cells) override;
+		const std::string* Title() const override;
+		const char* Hint() const override;
 
 		MenuCodeEnum SendInput(CPlayerInput * playerInput) override;
 		MenuCodeEnum Modify(bool modify) override;
@@ -26,7 +29,6 @@ class MI_TeamSelect : public UI_Control
 
 		void FindNewTeam(short iPlayerID, short iDirection);
 
-		MI_Image * miImage;
 		gfxSprite * spr;
 
 		short iTeamIDs[4][3];

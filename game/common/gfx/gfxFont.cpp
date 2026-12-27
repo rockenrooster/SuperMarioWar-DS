@@ -2,10 +2,15 @@
 
 #include "gfx.h"
 
+#include "plat/Draw.hpp"
 #include "plat/Files.hpp"
 
 namespace {
 constexpr int ASCII_FIRST_PRINTABLE = 33;
+// Letters are shown pixel for pixel on the DS; one of its pixels is 2.5 of the game's.
+constexpr int SPACE = 5;
+constexpr int toGame(int px) { return px * 5 / 2; }
+constexpr int toDs(int v) { return (v * 2 + 1002) / 5 - 200; }
 } // namespace
 
 
@@ -26,12 +31,21 @@ gfxFont::gfxFont(const std::filesystem::path& path)
 
 void gfxFont::draw(int x, int y, std::string_view text, int dst_min_x, int dst_max_x) const
 {
+    if (plat::viewSet()) {  //in the arena: letters keep their size, their middle stays in its place
+        const int half = getWidth(text) / 2;
+        x = plat::viewX(x + half) - half;
+        y = plat::viewY(y);
+    }
+    const plat::NoView screen;
+    int left = toDs(x);
+    y = toGame(toDs(y));
     for (const char ch : text) {
+        x = toGame(left);
         if (dst_max_x < x)
             break;
 
         if (ch < ASCII_FIRST_PRINTABLE) {
-            x += m_glyph_areas.front().w;
+            left += SPACE;
             continue;
         }
 
@@ -41,12 +55,12 @@ void gfxFont::draw(int x, int y, std::string_view text, int dst_min_x, int dst_m
 
         const SDL_Rect src {
             m_glyph_areas[idx].x, 0,
-            m_glyph_areas[idx].w, m_sprite.getHeight(),
+            toGame(m_glyph_areas[idx].w), m_sprite.getHeight(),
         };
         if (dst_min_x <= x + src.w)
             m_sprite.draw(x, y, src);
 
-        x += m_glyph_areas[idx].w;
+        left += m_glyph_areas[idx].w - 1;  //neighbours share their outline
     }
 }
 
@@ -62,13 +76,13 @@ int gfxFont::getHeight() const
 
 int gfxFont::getWidth(std::string_view text) const
 {
-    int width = 0;
+    int width = 1;
     for (const char ch : text) {
-        size_t idx = 0;
-        if (ch >= ASCII_FIRST_PRINTABLE)
-            idx = ch - ASCII_FIRST_PRINTABLE;
-        if (idx < m_glyph_areas.size())
-            width += m_glyph_areas[idx].w;
+        const size_t idx = ch - ASCII_FIRST_PRINTABLE;
+        if (ch < ASCII_FIRST_PRINTABLE)
+            width += SPACE;
+        else if (idx < m_glyph_areas.size())
+            width += m_glyph_areas[idx].w - 1;
     }
-    return width;
+    return (width * 5 + 1) / 2;
 }

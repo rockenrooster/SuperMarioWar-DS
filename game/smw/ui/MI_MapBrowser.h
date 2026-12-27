@@ -18,6 +18,9 @@ public:
 
     void Update() override;
     void Draw() override;
+    void Cells(std::vector<UI_Cell>& cells) override;
+    const std::string* Title() const override;
+    const char* Hint() const override;
 
     MenuCodeEnum SendInput(CPlayerInput * playerInput) override;
     MenuCodeEnum Modify(bool modify) override;
@@ -43,6 +46,5 @@ private:
     short iType = 0;
     short iMapCount = 0;
 
-    SDL_Rect srcRectBackground;
-    SDL_Rect dstRectBackground;
+    std::string sTitle;
 };

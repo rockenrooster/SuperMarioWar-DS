@@ -73,10 +73,11 @@ void runCommand() {
 }
 }
 
-uint16_t ds::padOf(uint32_t held) {
-    touchPosition at{};
-    if (held & KEY_TOUCH) touchRead(&at);
-    return (held & 0xFFF) | (held & KEY_TOUCH ? at.px < 128 ? plat::BTN_TOUCH_LEFT : plat::BTN_TOUCH_RIGHT : 0);
+uint16_t ds::padOf(uint32_t held, uint32_t touched) {
+    const uint32_t buttons = held & 0xFFF;
+    if (touched && !plat::isTap(touched)) return buttons | touched;      // pause, leave
+    if (touched && !buttons) return touched;           // a cell: instead of the buttons
+    return plat::isTap(buttons) ? buttons & ~plat::BTN_TAP : buttons;
 }
 
 int main() {
@@ -94,13 +95,21 @@ int main() {
     int behind = 0;
     while (pmMainLoop()) {
         scanKeys();
-        const uint32_t held = keysHeld();
-        plat::pads[0] = ds::padOf(held);
+        uint32_t held = keysHeld(), down = keysDown();
+        touchPosition at{};
+        if (held & KEY_TOUCH) touchRead(&at);
+        uint32_t touched = ds::lowerTouch(held & KEY_TOUCH, at.px, at.py);
+        if (ds::lowerHasMessage()) {                   // its buttons are keys
+            held |= touched;
+            if (down & KEY_TOUCH) down |= touched;
+            touched = 0;
+        }
+        plat::pads[0] = ds::padOf(held, touched);
         runCommand();
         readScript();
         if (standing) { ds::audioFrame(); ds::waitBlank(); continue; }
         if (scripted) plat::linkRequested();           // random test buttons may choose "Multiplayer" and "Exit"
-        else if (!ds::roomFrame(keysDown(), held)) {        // the wireless room, or waiting for the other console
+        else if (!ds::roomFrame(down, held, touched)) {        // the wireless room, or waiting for the other console
             behind = 0;
             gProbe.linkStep = ds::roomStep();
             DC_FlushRange(const_cast<Probe*>(&gProbe), sizeof(Probe));

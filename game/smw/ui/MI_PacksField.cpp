@@ -10,28 +10,16 @@ MI_PacksField::MI_PacksField(gfxSprite* nspr, short x, short y, std::string name
 {}
 
 
-MenuCodeEnum MI_PacksField::SendInput(CPlayerInput* playerInput)
+MenuCodeEnum MI_PacksField::Step(short part, int direction, bool fast)
 {
-    size_t iLastIndex = list->currentIndex();
-    MenuCodeEnum code = MI_AnnouncerField::SendInput(playerInput);
+    const size_t iLastIndex = list->currentIndex();
+    MI_AnnouncerField::Step(part, direction, fast);
+    return iLastIndex != list->currentIndex() ? itemChangedCode : MENU_CODE_NONE;
+}
 
-    if (MENU_CODE_UNSELECT_ITEM == code)
-        return code;
-
-    MenuCodeEnum returnCode = MENU_CODE_NONE;
-    if (iLastIndex != list->currentIndex())
-        returnCode = itemChangedCode;
-
-    for (int iPlayer = 0; iPlayer < 4; iPlayer++) {
-        if (playerInput->outputControls[iPlayer].menu_right.fPressed || playerInput->outputControls[iPlayer].menu_down.fPressed)
-            return returnCode;
-
-        if (playerInput->outputControls[iPlayer].menu_left.fPressed || playerInput->outputControls[iPlayer].menu_up.fPressed)
-            return returnCode;
-
-        if (playerInput->outputControls[iPlayer].menu_random.fPressed)
-            return returnCode;
-    }
-
-    return MENU_CODE_NONE;
+MenuCodeEnum MI_PacksField::Random(short part)
+{
+    const size_t iLastIndex = list->currentIndex();
+    MI_AnnouncerField::Random(part);
+    return iLastIndex != list->currentIndex() ? itemChangedCode : MENU_CODE_NONE;
 }

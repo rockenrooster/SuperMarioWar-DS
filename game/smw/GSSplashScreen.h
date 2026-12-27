@@ -20,7 +20,6 @@ class SplashScreenState : public GameState
         SDL_Event loop_event;
         gfxSprite* menu_dpi_logo;
         gfxSprite* menu_contest_winners;
-        gfxSprite* menu_credits;
         int alpha;
         int state;
         int timer;

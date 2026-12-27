@@ -23,21 +23,13 @@ public:
 
     void Update() override;
     void Draw() override;
-
-    void MoveNext();
-    void MovePrev();
+    void Cells(std::vector<UI_Cell>& cells) override;
+    const std::string* Title() const override;
 
 private:
-    void AdjustDisplayArrows();
 
-    void SetupPowerupFields();
     void EnablePowerupFields(bool fEnable);
 
-    short iIndex = 0;
-    short iOffset = 0;
-    short iNumLines = 0;
-    short iTopStop = 0;
-    short iBottomStop = 0;
 
     // TODO: Ownership of most members gets passed to this menu
     std::unique_ptr<UI_Menu> mMenu;
@@ -56,6 +48,4 @@ private:
     MI_Button* miDialogYesButton = nullptr;
     MI_Button* miDialogNoButton = nullptr;
 
-    MI_Image* miUpArrow = nullptr;
-    MI_Image* miDownArrow = nullptr;
 };

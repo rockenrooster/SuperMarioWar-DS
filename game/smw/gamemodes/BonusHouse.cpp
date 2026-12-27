@@ -1,5 +1,7 @@
 #include "BonusHouse.h"
 
+#include "ui/Cells.h"
+
 #include "Game.h"
 #include "GameValues.h"
 #include "ObjectContainer.h"
@@ -76,17 +78,17 @@ void CGM_Bonus::draw_background()
 {
     //Draw Toad
     rm->spr_worldbonushouse.draw(544, 256, {players[0]->leftX() > 544 ? 224 : 192, 0, 32, 64});
+    //DS port: the name of the house and what Toad says are on the lower screen
+}
 
-    //Draw Bonus House Title
-    rm->menu_plain_field.draw(0, 0, {0, 0, App::screenWidth/2, 32});
-    rm->menu_plain_field.draw(App::screenWidth/2, 0, {192, 0, App::screenWidth/2, 32});
-    rm->game_font_large.drawCentered(App::screenWidth/2, 5, tsTourStop->szName.c_str());
-
-    //Draw Bonus House Text
-    if (tsTourStop->iBonusTextLines > 0) {
-        rm->spr_worldbonushouse.draw(128, 128, {0, 64, 384, 128});
-
-        for (short iTextLine = 0; iTextLine < tsTourStop->iBonusTextLines; iTextLine++)
-            rm->game_font_large.drawChopCentered(App::screenWidth/2, 132 + 24 * iTextLine, 372, tsTourStop->szBonusText[iTextLine].c_str());
+void CGM_Bonus::page(UI_Page& page) const
+{
+    page.title = tsTourStop->szName;
+    page.hint = "Open a chest";
+    for (short iTextLine = 0; iTextLine < tsTourStop->iBonusTextLines; iTextLine++) {
+        UI_Cell cell;
+        cell.kind = UI_Cell::Text;
+        cell.label = tsTourStop->szBonusText[iTextLine];
+        page.cells.push_back(std::move(cell));
     }
 }

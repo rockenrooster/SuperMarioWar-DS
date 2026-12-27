@@ -10,7 +10,7 @@ public:
     MI_PowerupSlider(gfxSprite* nspr, gfxSprite* nsprSlider, gfxSprite* nsprPowerup, short x, short y, short width, short powerupIndex);
 
     //Draws every frame
-    void Draw() override;
+    void Cells(std::vector<UI_Cell>& cells) override;
 
 protected:
     gfxSprite* m_sprPowerup = nullptr;

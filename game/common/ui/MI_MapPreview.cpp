@@ -1,4 +1,7 @@
 #include "MI_MapPreview.h"
+#include "MapTitles.h"
+
+#include "plat/Draw.hpp"
 
 #include "Game.h"
 #include "GameValues.h"
@@ -37,15 +40,14 @@ MI_MapPreview::MI_MapPreview(gfxSprite * nspr, short x, short y, short width, sh
     , spr(nspr)
     , iWidth(width)
     , iIndent(indent)
-    , iSlideListOut(0)
 {
     surfaceMapBackground = gfxSprite::blank(App::screenWidth/2, App::screenHeight/2);
     surfaceMapBlockLayer = gfxSprite::blank(App::screenWidth/2, App::screenHeight/2);
     surfaceMapForeground = gfxSprite::blank(App::screenWidth/2, App::screenHeight/2);
     LoadCurrentMap();
 
-    rectDst.x = x + 16;
-    rectDst.y = y + 44;
+    rectDst.x = rectDst.y = 0;
+    ShowOnTop(true);
     rectDst.w = App::screenWidth/2;
     rectDst.h = App::screenHeight/2;
 
@@ -68,16 +70,8 @@ void MI_MapPreview::Draw()
     if (!m_visible)
         return;
 
-    short iMapBoxX = m_pos.x + (iWidth >> 1) - 176 - iSlideListOut;
-
-    //Draw the background for the map preview
-    rm->menu_dialog.draw(iMapBoxX, m_pos.y + 30, {0, 0, 336, 254});
-    rm->menu_dialog.draw(iMapBoxX + 336, m_pos.y + 30, {496, 0, 16, 254});
-    rm->menu_dialog.draw(iMapBoxX, m_pos.y + 284, {0, 464, 336, 16});
-    rm->menu_dialog.draw(iMapBoxX + 336, m_pos.y + 284, {496, 464, 16, 16});
-
-    rectDst.x = iMapBoxX + 16;
-
+    //DS port: the preview's coordinates are half the arena's; it fills the upper screen
+    plat::setView(2);
     surfaceMapBackground.draw(blitdest, rectDst);
 
     g_map->drawPlatforms(rectDst.x, rectDst.y, 0);
@@ -108,6 +102,10 @@ void MI_MapPreview::Draw()
 
     g_map->drawPlatforms(rectDst.x, rectDst.y, 3);
     g_map->drawPlatforms(rectDst.x, rectDst.y, 4);
+    plat::setView();
+
+    plat::drawFill({0, 435, 640, 45}, 0, 150);
+    rm->menu_font_small.drawCentered(320, 440, mapTitle(szMapName));
 }
 
 void MI_MapPreview::LoadCurrentMap()
@@ -165,8 +163,3 @@ std::string MI_MapPreview::GetMapFilePath() const
     return maplist->currentFilename();
 }
 
-void MI_MapPreview::SetDimensions(short width, short indent)
-{
-    iWidth = width;
-    iIndent = indent;
-}

@@ -14,35 +14,21 @@ MI_PowerupSlider::MI_PowerupSlider(gfxSprite* nspr, gfxSprite* nsprSlider, gfxSp
     miModifyImageRight->SetPosition(m_pos.x + m_width - 12, m_pos.y + 4);
 }
 
-void MI_PowerupSlider::Draw()
+const char* powerupName(int iPowerup)
 {
-    if (!m_visible)
-        return;
+    static const char* const names[] = {
+        "Poison Shroom", "1UP", "2UP", "3UP", "5UP", "Fire Flower", "Star", "Clock", "Bob-omb", "POW Block",
+        "Bullet Bill", "Hammer", "Green Shell", "Red Shell", "Spiny Shell", "Buzzy Shell", "MOD Block", "Feather",
+        "Mystery Shroom", "Boomerang", "Tanooki Suit", "Ice Wand", "Podobo", "Bombs", "Leaf", "P-Wings",
+        "Music Box", "Cloud", "Player Switch", "Next Turn", "Revive Stage", "Red Key", "Green Key", "Yellow Key", "Blue Key",
+        "No Points", "Points +1", "Points +2", "Points +3", "Points x2", "Points x3",
+    };
+    return iPowerup >= 0 && iPowerup < static_cast<int>(std::size(names)) ? names[iPowerup] : "";
+}
 
-    m_spr->draw(m_pos.x + 38, m_pos.y, {0, (fSelected ? 32 : 0) + m_adjustmentY, m_halfWidth, 32});
-    m_spr->draw(m_pos.x + 38 + m_halfWidth, m_pos.y, {550 - m_width + m_halfWidth, (fSelected ? 32 : 0) + m_adjustmentY, m_width - m_halfWidth - 38, 32});
-
-    short iSpacing = (m_width - 100) / ((short)m_items.size() - 1);
-    short iSpot = 0;
-
-    for (unsigned int index = 0; index < m_items.size(); index++) {
-        if (index < m_items.size() - 1)
-            m_sprSlider->draw(m_pos.x + iSpot + 56, m_pos.y + 10, {0, 0, iSpacing, 13});
-        else
-            m_sprSlider->draw(m_pos.x + iSpot + 56, m_pos.y + 10, {164, 0, 4, 13});
-
-        iSpot += iSpacing;
-    }
-
-    m_sprSlider->draw(m_pos.x + (m_index * iSpacing) + 54, m_pos.y + 8, {168, 0, 8, 16});
-    m_sprSlider->draw(m_pos.x + m_width - 34, m_pos.y + 8, {static_cast<int>(m_index) * 16, 16, 16, 16});
-    m_sprPowerup->draw(m_pos.x, m_pos.y, {m_powerupIndex * 32, 0, 32, 32});
-
-    const bool drawLeft = m_index > 0;
-    if (m_wraps || drawLeft)
-        miModifyImageLeft->Draw();
-
-    const bool drawRight = (m_index + 1) < m_items.size();
-    if (m_wraps || drawRight)
-        miModifyImageRight->Draw();
+void MI_PowerupSlider::Cells(std::vector<UI_Cell>& cells)
+{
+    MI_SliderField::Cells(cells);
+    cells.back().label = m_powerupIndex == 27 ? "Jail Key" : powerupName(m_powerupIndex);
+    cells.back().icon = ICON_ITEM + m_powerupIndex;
 }

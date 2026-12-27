@@ -42,7 +42,6 @@ SplashScreenState& SplashScreenState::instance() {
 
 void SplashScreenState::onLeaveState()
 {
-    delete menu_credits;
 }
 
 bool SplashScreenState::init()
@@ -52,8 +51,6 @@ bool SplashScreenState::init()
 //  gfx_loadimagenocolorkey(&rm->menu_dpi_logo, convertPath("gfx/packs/menu/splash_72dpi.png", menugraphicspacklist->current_name()));
 //  gfx_loadimagenocolorkey(&rm->menu_contest_winners, convertPath("gfx/packs/menu/splash_contest_winners.png", menugraphicspacklist->current_name()));
 
-    menu_credits = new gfxSprite();
-    *menu_credits = ImageLoader(convertPath("gfx/packs/menu/splash_credits.png", menugraphicspacklist->currentPath())).create();
 
 //	const char * contributors[] = {
 //	"no_shorty", "redfalcon", "no_human", "dschingis", "funvill",
@@ -112,7 +109,8 @@ void SplashScreenState::update()
     game_values.playerInput.Update(1);
 
     for (int iPlayer = 0; iPlayer < 4 && state == 8; iPlayer++) {  //7: still loading
-        if (game_values.playerInput.outputControls[iPlayer].menu_select.fPressed ||
+        if (game_values.playerInput.taps[iPlayer].fPressed ||
+            game_values.playerInput.outputControls[iPlayer].menu_select.fPressed ||
             game_values.playerInput.outputControls[iPlayer].menu_cancel.fPressed ||
             game_values.playerInput.outputControls[iPlayer].menu_random.fPressed) {
             //if (state <= 6)
@@ -194,24 +192,19 @@ void SplashScreenState::update()
         rm->menu_backdrop.draw(0, 0);
 
         rm->menu_smw.setalpha((Uint8)alpha);
-        rm->menu_smw.draw(App::screenWidth/2 - ((short)rm->menu_smw.getWidth() >> 1), 30);  //smw logo
-
-        rm->menu_version.setalpha((Uint8)alpha);
-        rm->menu_version.draw(628 - rm->menu_version.getWidth(), 10); //smw logo
+        rm->menu_smw.draw(App::screenWidth/2 - ((short)rm->menu_smw.getWidth() >> 1), 60);  //smw logo
 
         rm->menu_font_large.setAlpha((Uint8)alpha);
         //rm->menu_font_large.drawRightJustified(App::screenWidth * 0.98f, 45, "WIP");
 
-        menu_credits->setalpha((Uint8)alpha);
-        menu_credits->draw(227, 200);
     }
 
     if (state == 7) {
 //            _load_drawmsg("Loading...");
-        rm->menu_font_large.drawCentered(App::screenWidth/2, App::screenHeight * 0.875f, "Loading...");
+        rm->menu_font_large.drawCentered(App::screenWidth/2, 280, "Loading...");
     } else if (state == 8) {
 //            _load_drawmsg("Press Any Key To Continue");
-        rm->menu_font_large.drawCentered(App::screenWidth/2, App::screenHeight * 0.875f, "Press Any Key To Continue");
+        rm->menu_font_large.drawCentered(App::screenWidth/2, 280, "Press A");
 
         eyecandy[2].cleanDeadObjects();
         eyecandy[2].update();

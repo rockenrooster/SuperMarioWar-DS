@@ -1,4 +1,5 @@
 #include "MI_TourStop.h"
+#include "MapTitles.h"
 
 #include "GameValues.h"
 #include "ResourceManager.h"
@@ -27,6 +28,7 @@ MI_TourStop::MI_TourStop(short x, short y, bool fWorld)
     : UI_Control(x, y)
     , fIsWorld(fWorld)
 {
+    ShowOnTop(true);
     if (fIsWorld) {
         miModeField = std::make_unique<MI_ImageSelectField>(&rm->spr_selectfielddisabled, &rm->menu_mode_small, 70, 85, "Mode", 305, 90, 16, 16);
         miGoalField = std::make_unique<MI_SelectField<short>>(&rm->spr_selectfielddisabled, 380, 85, "Goal", 190, 90);
@@ -100,30 +102,43 @@ void MI_TourStop::Update()
 
 void MI_TourStop::Draw()
 {
-    if (!m_visible)
-        return;
-
-    miStartButton->Draw();
-
-    miModeField->Draw();
-    miGoalField->Draw();
-    miPointsField->Draw();
     miMapField->Draw();
+}
 
+const std::string* MI_TourStop::Title() const
+{
+    return miTourStopMenuHeaderText->Title();
+}
+
+void MI_TourStop::Cells(std::vector<UI_Cell>& cells)
+{
+    miStartButton->Cells(cells);
+    cells.back().control = this;
+    cells.back().selected = true;
+    const size_t iInfo = cells.size();
+    miModeField->Cells(cells);
+    miGoalField->Cells(cells);
+    miPointsField->Cells(cells);
     if (fIsWorld) {
-        miBonusField->Draw();
-        miEndStageImage[0]->Draw();
-        miEndStageImage[1]->Draw();
-
-        for (short iBonus = 0; iBonus < 10; iBonus++) {
-            miBonusBackground[iBonus]->Draw();
-            miBonusIcon[iBonus]->Draw();
+        const TourStop* tourstop = game_values.tourstops[game_values.tourstopcurrent];
+        for (short iBonus = 0; iBonus < tourstop->iNumBonuses; iBonus++) {
+            static const char* const places[] = {"1st Place", "2nd Place", "3rd Place", "4th Place"};
+            const WorldStageBonus& bonus = tourstop->wsbBonuses[iBonus];
+            UI_Cell cell;
+            cell.kind = UI_Cell::Info;
+            cell.label = places[bonus.iWinnerPlace & 3];
+            cell.value = powerupName(bonus.iBonus);
+            cell.icon = bonus.iBonus < NUM_POWERUPS ? ICON_ITEM + bonus.iBonus : ICON_WORLD + bonus.iBonus - NUM_POWERUPS;
+            cells.push_back(std::move(cell));
         }
     }
+    for (size_t i = iInfo; i < cells.size(); i++)
+        cells[i].control = this;
+}
 
-    miTourStopLeftHeaderBar->Draw();
-    miTourStopMenuRightHeaderBar->Draw();
-    miTourStopMenuHeaderText->Draw();
+MenuCodeEnum MI_TourStop::Press(short)
+{
+    return miStartButton->Modify(true);
 }
 
 void MI_TourStop::Refresh(short iTourStop)
@@ -192,7 +207,7 @@ void MI_TourStop::Refresh(short iTourStop)
             miMapField->SetMap(tourstop->pszMapFile.c_str(), true);
         }
 
-        miTourStopMenuHeaderText->SetText(tourstop->szName);
+        miTourStopMenuHeaderText->SetText(mapTitle(tourstop->szName));
 
         if (fIsWorld) {
             miBonusField->clear();

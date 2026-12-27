@@ -12,15 +12,11 @@ MI_StoredPowerupResetButton::MI_StoredPowerupResetButton(gfxSprite* nspr, short 
 {}
 
 
-void MI_StoredPowerupResetButton::Draw()
+void MI_StoredPowerupResetButton::Cells(std::vector<UI_Cell>& cells)
 {
-    if (!m_visible)
-        return;
-
-    MI_Button::Draw();
-
-    for (short iPowerup = 0; iPowerup < 4; iPowerup++) {
-        rm->spr_selectfield.draw(m_pos.x + iWidth - 142 + iPowerup * 30, m_pos.y + 4, {188, 88, 24, 24});
-        rm->spr_storedpowerupsmall.draw(m_pos.x + iWidth - 138 + iPowerup * 30, m_pos.y + 8, {game_values.storedpowerups[iPowerup] * 16, 0, 16, 16});
+    MI_Button::Cells(cells);
+    for (const short iPowerup : game_values.storedpowerups) {
+        if (iPowerup >= 0)
+            cells.back().icon = ICON_ITEM + iPowerup;
     }
 }

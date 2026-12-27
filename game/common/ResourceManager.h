@@ -70,7 +70,7 @@ public:
 	gfxSprite		menu_plain_field;
 	gfxSprite		menu_player_select;
 	gfxSprite		menu_map_filter;
-	gfxSprite		menu_match_select;
+	gfxSprite		menu_match_select[4];  ///< by MatchType; the last is for minigames
 	gfxSprite		menu_dialog;
 	gfxSprite		menu_slider_bar;
 	gfxSprite		menu_verticalarrows;

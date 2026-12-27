@@ -13,10 +13,10 @@ class MI_Button : public UI_Control {
 public:
     MI_Button(gfxSprite* nspr, short x, short y, std::string name, short width, TextAlign align = TextAlign::LEFT);
 
-    void Draw() override;
+    void Draw() override {}
+    void Cells(std::vector<UI_Cell>& cells) override;
     MenuCodeEnum Modify(bool fModify) override;
     MenuCodeEnum SendInput(CPlayerInput* playerInput) override;
-    MenuCodeEnum MouseClick(short iMouseX, short iMouseY) override;
 
     void SetName(std::string name);
     void SetCode(MenuCodeEnum code) {

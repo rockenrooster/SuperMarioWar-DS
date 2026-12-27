@@ -355,6 +355,14 @@ void game_reset(const std::vector<uint8_t>* settings, unsigned seed)
 
     if (settings)
         game_values.ReadBinaryConfig(*settings);  //no buttons are held here, on any console
+
+    //Everybody with a linked console plays
+    for (int iHumans = std::count(game_values.playercontrol, game_values.playercontrol + 4, 1), i = 0; iHumans < plat::consoles && i < 4; i++) {
+        if (game_values.playercontrol[i] != 1) {
+            game_values.playercontrol[i] = 1;
+            iHumans++;
+        }
+    }
     applyPreset();
 
     //The pictures of the packs that are now chosen, if others were loaded

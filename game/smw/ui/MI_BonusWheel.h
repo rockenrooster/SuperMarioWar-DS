@@ -16,6 +16,8 @@ public:
     MenuCodeEnum Modify(bool modify) override;
     void Update() override;
     void Draw() override;
+    void Cells(std::vector<UI_Cell>& cells) override;
+    const std::string* Title() const override;
 
     bool GetPowerupSelectionDone() const { return fPowerupSelectionDone; }
     void Reset(bool fTournament);

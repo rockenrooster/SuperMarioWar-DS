@@ -1,6 +1,9 @@
 #include "uimenu.h"
 
 #include "GameValues.h" // UI_Menu::SendInput
+#include "ResourceManager.h"
+#include "input.h"
+#include "plat/Draw.hpp"
 #include "uicontrol.h"
 
 #include <cassert>
@@ -8,21 +11,7 @@
 extern short LookupTeamID(short id);
 
 extern CGameValues game_values;
-
-
-namespace {
-constexpr MenuCodeEnum navDir2menuCode(MenuNavDirection direction)
-{
-    switch (direction) {
-        case MenuNavDirection::Up: return MenuCodeEnum::MENU_CODE_NEIGHBOR_UP;
-        case MenuNavDirection::Down: return MenuCodeEnum::MENU_CODE_NEIGHBOR_DOWN;
-        case MenuNavDirection::Left: return MenuCodeEnum::MENU_CODE_NEIGHBOR_LEFT;
-        case MenuNavDirection::Right: return MenuCodeEnum::MENU_CODE_NEIGHBOR_RIGHT;
-    }
-    assert(false);
-    return MenuCodeEnum::MENU_CODE_NONE;
-}
-} // namespace
+extern CResourceManager* rm;
 
 
 void UI_Menu::AddControl(UI_Control* control, UI_Control* up, UI_Control* down, UI_Control* left, UI_Control* right)
@@ -55,6 +44,7 @@ void UI_Menu::ResetMenu()
     }
 
     m_currentFocus = m_initialFocus;
+    m_part = 0;
 
     if (m_currentFocus)
         fModifyingItem = m_currentFocus->Select(true);
@@ -72,26 +62,182 @@ void UI_Menu::Update()
     eyeCandy.update();
 }
 
-void UI_Menu::Draw()
+bool UI_Menu::FillsTop() const
 {
     for (const std::unique_ptr<UI_Control>& control : controls) {
-        control->Draw();
+        if (control->IsOnTop() && control->FillsTop() && control->IsVisible())
+            return true;
     }
+    return false;
+}
+
+void UI_Menu::Draw()
+{
+    //DS port: buttons and fields are on the lower screen
+    bool fDrawn = false;
+    for (const std::unique_ptr<UI_Control>& control : controls) {
+        if (control->IsOnTop() && control->IsVisible()) {
+            control->Draw();
+            fDrawn = true;
+        }
+    }
+
+    if (!fDrawn)
+        DrawFocus();
 
     eyeCandy.draw();
 }
 
+//The logo, and in large letters what is selected
+void UI_Menu::DrawFocus()
+{
+    rm->menu_smw.draw(320 - rm->menu_smw.getWidth() / 2, 45);
+
+    m_cells.clear();
+    Cells(m_cells);
+    for (const UI_Cell& cell : m_cells) {
+        if (!cell.selected)
+            continue;
+        plat::drawFill({40, 260, 560, 130}, 0x181818, 170);
+        if (cell.kind == UI_Cell::Button) {
+            rm->menu_font_large.drawCentered(320, 290, cell.label);
+        } else {
+            rm->menu_font_small.drawCentered(320, 272, cell.label);
+            const std::string value = cell.level >= 0 && cell.value.empty() ? std::to_string(cell.level) : cell.value;
+            const gfxFont& font = rm->menu_font_large.getWidth(value) < 540 ? rm->menu_font_large : rm->menu_font_small;
+            font.drawCentered(320, 318, value);
+        }
+        break;
+    }
+}
+
+void UI_Menu::Cells(std::vector<UI_Cell>& cells)
+{
+    const size_t first = cells.size();
+    for (const std::unique_ptr<UI_Control>& control : controls) {
+        if (!control->IsVisible())
+            continue;
+        if (m_dialog[0]) {
+            if (control.get() != m_dialog[0] && control.get() != m_dialog[1])
+                continue;
+        } else if (m_currentFocus && m_currentFocus->IsAutoModify() && control.get() != m_currentFocus) {
+            continue;  //it has the page for itself
+        }
+        const size_t own = cells.size();
+        control->Cells(cells);
+        if (control->IsJoined() && own > first && cells.size() > own && cells[own - 1].kind == UI_Cell::Button)
+            cells[own].joined = true;
+        for (size_t i = own; i < cells.size(); i++) {
+            if (!cells[i].control) {
+                cells[i].control = control.get();
+                cells[i].selected = control.get() == m_currentFocus && (cells[i].part == m_part || cells.size() == own + 1);
+            }
+            if (m_dialog[1] && control.get() == m_dialog[1])
+                cells[i].joined = true;
+        }
+    }
+    if (cells.size() > first)
+        cells[first].joined = false;
+}
+
+std::string UI_Menu::Title() const
+{
+    if (m_dialog[0])
+        return m_dialogTitle;
+    if (!m_title.empty())
+        return m_title;
+    if (m_currentFocus && m_currentFocus->IsAutoModify() && m_currentFocus->Title())
+        return *m_currentFocus->Title();
+    for (const std::unique_ptr<UI_Control>& control : controls) {
+        const std::string* title = control->IsVisible() ? control->Title() : nullptr;
+        if (title && !title->empty()) {
+            const std::string end = " Menu";
+            if (title->size() > end.size() && title->compare(title->size() - end.size(), end.size(), end) == 0)
+                return title->substr(0, title->size() - end.size());
+            return *title;
+        }
+    }
+    return "Super Mario War DS";
+}
+
+const char* UI_Menu::Hint() const
+{
+    return m_currentFocus && !m_dialog[0] ? m_currentFocus->Hint() : nullptr;
+}
+
+void UI_Menu::BeginDialog(std::string title, UI_Control* yes, UI_Control* no)
+{
+    m_dialogTitle = std::move(title);
+    m_dialog[0] = yes;
+    m_dialog[1] = no;
+}
+
+void UI_Menu::EndDialog()
+{
+    m_dialog[0] = m_dialog[1] = nullptr;
+}
+
+void UI_Menu::Focus(UI_Control* control, short part)
+{
+    m_part = part;
+    if (control == m_currentFocus)
+        return;
+    if (m_currentFocus)
+        m_currentFocus->Select(false);
+    m_currentFocus = control;
+    fModifyingItem = control->Select(true);
+}
+
+//What a control answers when it is chosen or changed
+MenuCodeEnum UI_Menu::Chosen(MenuCodeEnum code)
+{
+    if (code == MENU_CODE_MODIFY_ACCEPTED || code == MENU_CODE_UNSELECT_ITEM) {
+        fModifyingItem = code == MENU_CODE_MODIFY_ACCEPTED;
+        return MENU_CODE_NONE;
+    }
+    return code;
+}
+
+MenuCodeEnum UI_Menu::Tapped(unsigned number, unsigned action)
+{
+    if (action == CPlayerInput::TAP_BACK) {
+        if (!fModifyingItem)
+            return cancelCode;
+        fModifyingItem = false;  //a button was to be pressed for this field
+        m_currentFocus->Modify(false);
+        return MENU_CODE_NONE;
+    }
+    m_cells.clear();
+    Cells(m_cells);
+    if (number >= m_cells.size() || !m_cells[number].control || m_cells[number].kind == UI_Cell::Info)
+        return MENU_CODE_NONE;
+    const UI_Cell cell = m_cells[number];
+    if (fModifyingItem) {
+        m_currentFocus->Modify(false);
+        fModifyingItem = false;
+    }
+    Focus(cell.control, cell.part);
+    if (action == CPlayerInput::TAP_LEFT || action == CPlayerInput::TAP_RIGHT)
+        return Chosen(cell.control->Step(cell.part, action == CPlayerInput::TAP_LEFT ? -1 : 1, false));
+    if (action == CPlayerInput::TAP_CELL && cell.level < 0)
+        return Chosen(cell.control->Press(cell.part));
+    return MENU_CODE_NONE;
+}
+
 MenuCodeEnum UI_Menu::SendInput(CPlayerInput* playerInput)
 {
+    for (const CPlayerInput::Tap& tap : playerInput->taps) {
+        // Only allow the controlling team to control the menu (if there is one)
+        if (tap.fPressed && (iControllingTeam == -1 || (tap.iPlayer >= 0 && iControllingTeam == LookupTeamID(tap.iPlayer)) || (fAllowExitButton && tap.iAction == CPlayerInput::TAP_BACK))
+            && !(m_currentFocus && m_currentFocus->IsAutoModify()))
+            return Tapped(tap.iCell, tap.iAction);
+    }
+
     if (fModifyingItem) {
         MenuCodeEnum ret = m_currentFocus->SendInput(playerInput);
 
         if (MENU_CODE_UNSELECT_ITEM == ret) {
             fModifyingItem = false;
-
-            /*if (current->IsAutoModify())
-                    return cancelCode;*/
-
             return MENU_CODE_NONE;
         }
 
@@ -99,73 +245,85 @@ MenuCodeEnum UI_Menu::SendInput(CPlayerInput* playerInput)
     }
 
     for (short iPlayer = 0; iPlayer < 4; iPlayer++) {
-        // Only allow the controlling team to control the menu (if there is one)
+        COutputControl& keys = playerInput->outputControls[iPlayer];
+
         if (iControllingTeam != -1) {
             // Pay attention to other player's exit button pushes so we can exit when AI is controlling
-            if (game_values.playercontrol[iPlayer] != 1 || (iControllingTeam != LookupTeamID(iPlayer) && (!fAllowExitButton || !playerInput->outputControls[iPlayer].menu_cancel.fPressed)))
+            if (game_values.playercontrol[iPlayer] != 1 || (iControllingTeam != LookupTeamID(iPlayer) && (!fAllowExitButton || !keys.menu_cancel.fPressed)))
                 continue;
         }
 
-        if (playerInput->outputControls[iPlayer].menu_up.fPressed) {
-            return MoveNextControl(MenuNavDirection::Up);
+        //Up, down, left, right; a held one repeats
+        int iDirection = -1;
+        bool fHeld = false;
+        for (int i = 0; i < 4; i++) {
+            if (keys.keys[i].fPressed) {
+                iDirection = i;
+                m_repeat[iPlayer] = 0;
+            }
+            fHeld |= keys.keys[i].fDown;
+        }
+        if (!fHeld)
+            m_repeat[iPlayer] = 0;
+        else if (++m_repeat[iPlayer] > 24 && m_repeat[iPlayer] % 6 == 0) {
+            for (int i = 0; i < 4; i++) {
+                if (keys.keys[i].fDown)
+                    iDirection = i;
+            }
         }
 
-        if (playerInput->outputControls[iPlayer].menu_down.fPressed) {
-            return MoveNextControl(MenuNavDirection::Down);
-        }
+        if (iDirection >= 0 || (keys.menu_random.fPressed && m_currentFocus)) {
+            m_cells.clear();
+            Cells(m_cells);
+            int iAt = -1;
+            for (size_t i = 0; i < m_cells.size(); i++) {
+                if (m_cells[i].selected)
+                    iAt = i;
+            }
+            if (iAt < 0)
+                return MENU_CODE_NONE;
+            if (iDirection < 0)
+                return Chosen(m_currentFocus->Random(m_part));
 
-        if (playerInput->outputControls[iPlayer].menu_left.fPressed) {
-            return MoveNextControl(MenuNavDirection::Left);
-        }
-
-        if (playerInput->outputControls[iPlayer].menu_right.fPressed) {
-            return MoveNextControl(MenuNavDirection::Right);
-        }
-
-        if (playerInput->outputControls[iPlayer].menu_select.fPressed) {
-            MenuCodeEnum ret = MENU_CODE_NONE;
-
-            if (m_currentFocus) {
-                ret = m_currentFocus->Modify(true);
-
-                if (MENU_CODE_MODIFY_ACCEPTED == ret) {
-                    fModifyingItem = true;
-                    return MENU_CODE_NONE;
-                }
-
-                if (MENU_CODE_UNSELECT_ITEM == ret) {
-                    fModifyingItem = false;
-                    return MENU_CODE_NONE;
-                }
+            const int iCount = m_cells.size();
+            const int iStep = iDirection & 1 ? 1 : -1;
+            if (iDirection >= 2) {
+                //A line of several cells: go to the next one
+                const int iNext = iAt + iStep;
+                const bool fJoined = iStep > 0 ? iNext < iCount && m_cells[iNext].joined : m_cells[iAt].joined;
+                if (fJoined)
+                    Focus(m_cells[iNext].control, m_cells[iNext].part);
+                else
+                    return Chosen(m_currentFocus->Step(m_part, iStep, keys.menu_scrollfast.fDown));
+                return MENU_CODE_NONE;
             }
 
-            return ret;
+            //To the line above or below, the cell at the same place
+            const auto start = [&](int i) { while (m_cells[i].joined) i--; return i; };
+            const int iColumn = iAt - start(iAt);
+            int iLine = start(iAt);
+            for (int iTry = 0; iTry < iCount; iTry++) {
+                if (iStep > 0) {
+                    do iLine = (iLine + 1) % iCount; while (m_cells[iLine].joined);
+                } else {
+                    iLine = start((iLine + iCount - 1) % iCount);
+                }
+                if (m_cells[iLine].kind != UI_Cell::Info)
+                    break;
+            }
+            int iNew = iLine;
+            while (iNew - iLine < iColumn && iNew + 1 < iCount && m_cells[iNew + 1].joined)
+                iNew++;
+            if (m_cells[iNew].kind != UI_Cell::Info)
+                Focus(m_cells[iNew].control, m_cells[iNew].part);
+            return MENU_CODE_NONE;
         }
 
-        if (playerInput->outputControls[iPlayer].menu_cancel.fPressed) {
+        if (keys.menu_select.fPressed)
+            return m_currentFocus ? Chosen(m_currentFocus->Press(m_part)) : MENU_CODE_NONE;
+
+        if (keys.menu_cancel.fPressed)
             return cancelCode;
-        }
-    }
-
-    return MENU_CODE_NONE;
-}
-
-MenuCodeEnum UI_Menu::MoveNextControl(MenuNavDirection iDirection)
-{
-    if (!m_currentFocus)
-        return MENU_CODE_NONE;
-
-    UI_Control* neighbor = m_currentFocus->neighbor(iDirection);
-
-    while (neighbor && !neighbor->IsVisible()) {
-        neighbor = neighbor->neighbor(iDirection);
-    }
-
-    if (neighbor) {
-        m_currentFocus->Select(false);
-        m_currentFocus = neighbor;
-        fModifyingItem = m_currentFocus->Select(true);
-        return navDir2menuCode(iDirection);
     }
 
     return MENU_CODE_NONE;
@@ -189,52 +347,6 @@ void UI_Menu::RestoreCurrent()
         fModifyingItem = m_currentFocus->Select(true);
 
     eyeCandy.clean();
-}
-
-MenuCodeEnum UI_Menu::MouseClick(short iMouseX, short iMouseY)
-{
-    // Loop through all controls to see if one was clicked on
-    UI_Control* pFound = nullptr;
-    MenuCodeEnum code = MENU_CODE_NONE;
-    for (const std::unique_ptr<UI_Control>& control : controls) {
-        if (control->IsVisible()) {
-            code = control->MouseClick(iMouseX, iMouseY);
-            if (code != MENU_CODE_NONE) {
-                pFound = control.get();
-                break;
-            }
-        }
-    }
-
-    if (pFound) {
-        // If we clicked the same control we have selected
-        if (pFound != m_currentFocus) {
-            if (fModifyingItem) {
-                m_currentFocus->Modify(false);
-                fModifyingItem = false;
-            }
-
-            m_currentFocus->Select(false);
-            m_currentFocus = pFound;
-            fModifyingItem = m_currentFocus->Select(true);
-
-            if (!fModifyingItem) {
-                fModifyingItem = m_currentFocus->Modify(true) == MENU_CODE_MODIFY_ACCEPTED;
-            }
-        } else {
-            if (!fModifyingItem) {
-                fModifyingItem = m_currentFocus->Modify(true) == MENU_CODE_MODIFY_ACCEPTED;
-            }
-        }
-    } else {
-        // If nothing was clicked, then stop modifying the current control
-        if (fModifyingItem) {
-            m_currentFocus->Modify(false);
-            fModifyingItem = false;
-        }
-    }
-
-    return code;
 }
 
 void UI_Menu::Refresh()

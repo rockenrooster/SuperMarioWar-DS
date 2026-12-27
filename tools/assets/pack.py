@@ -64,6 +64,27 @@ CELLS = {
 }
 
 
+# DS pixels for each of the original's, where that is not 640x480 -> 256x192 (0.4): pictures
+# that the port shows bigger than the original did.
+ZOOM = {
+    "menu/player_select_background": 256 / 416, "menu/menu_boxed_numbers": 1, "menu/menu_mode_large": 0.5,
+}
+# In a match with one person on the console the view is closer: these exist a second time at
+# half size (IMAGE_NEAR), and so do the characters and the arenas.
+NEAR = re.compile(r"gfx/packs/[^/]+/(awards|blocks|eyecandy|hazards|modeobjects|powerups|projectiles|tilesets/blocks)")
+WORLD_ZOOM = 0.5                                       # the world map: 16-pixel tiles, not all of it in view
+
+
+def zoom(rel):
+    m = re.match(r"gfx/packs/[^/]+/(.*)\.png", rel)
+    name = m[1] if m else ""
+    if "_preview" in name or name.startswith("world/preview/"):
+        return 0.8                                     # half size pictures that fill the screen now
+    if name.startswith("world/"):
+        return WORLD_ZOOM
+    return ZOOM.get(name, 0.4)
+
+
 def wanted(rel):
     if rel.startswith("gfx/leveleditor/"):
         return rel.rsplit("/", 1)[1] in KEEP_LEVELEDITOR
@@ -221,9 +242,23 @@ def cell_size(rel, w, h):
     return cw, ch
 
 
+def backdrop(ident, im):
+    """A picture that fills the screen: 640 x 480 for the game, a bitmap on the DS."""
+    px = np.array(im.resize((256, 192), Image.LANCZOS))
+    pal, idx = quantise(px.reshape(-1, 3), 255)
+    return descriptor(ident, 640, 480, 640, 480, 256, 192, 1, 1, 5, 5, 4, 1, 1, 192) + palette_bytes(pal, 256) + (idx + 1).astype(np.uint8).tobytes()
+
+
+def match_picture(path, n):
+    """menu_match_select.png holds one picture for each kind of match."""
+    return Image.open(path).convert("RGB").crop((0, n * 240, 320, n * 240 + 240)).resize((640, 480), Image.LANCZOS)
+
+
 def convert_picture(job):
     """One picture file -> the pack entry (plat::Image, palettes, texture)."""
     ident, rel, path = job
+    if "#" in rel:                                     # a part of a picture that fills the screen
+        return backdrop(ident, match_picture(path, int(rel[-5])))
     a = rgba(path)
     h, w = a.shape[:2]
     cw, ch = cell_size(rel, w, h)
@@ -234,24 +269,28 @@ def convert_picture(job):
         r, g, b = (int(v) for v in a[0, 0][:3])
         return descriptor(ident, w, h, w, h, 1, 1, 1, 1, 0, 0, 0, 2, 0, 0, r << 16 | g << 8 | b)
     if rel.endswith("menu/menu_background.png"):
-        px = np.array(Image.open(path).convert("RGB").resize((256, 192), Image.LANCZOS))
-        pal, idx = quantise(px.reshape(-1, 3), 255)
-        return descriptor(ident, w, h, w, h, 256, 192, 1, 1, 5, 5, 4, 1, 1, 192) + palette_bytes(pal, 256) + (idx + 1).astype(np.uint8).tobytes()
+        return backdrop(ident, Image.open(path).convert("RGB"))
     if "font" in Path(path).name:
-        return convert_font(ident, path, a)
-    if rel.endswith("menu/splash_credits.png"):        # small writing: smooth edges like the letters
-        return smooth_picture(ident, a)
+        return convert_font(ident, path)
     columns, lines = -(-w // cw), -(-h // ch)
-    tw, th = math.ceil(cw * 0.4 - 1e-9), math.ceil(ch * 0.4 - 1e-9)
-    cells = []
-    for y in range(lines):
-        for x in range(columns):
-            c = np.zeros((ch, cw, 4), np.uint8)
-            part = a[y * ch:(y + 1) * ch, x * cw:(x + 1) * cw]
-            c[:part.shape[0], :part.shape[1]] = part
-            cells.append(scale(c, tw, th))
-    fmt, pals, pal, tex, s, t, per, rows = pack_cells(cells)
-    return descriptor(ident, w, h, cw, ch, tw, th, per, columns, s, t, fmt, 0, pals, rows) + pal + tex
+    def sheet(z, flags):
+        tw, th = math.ceil(cw * z - 1e-9), math.ceil(ch * z - 1e-9)
+        cells = []
+        for y in range(lines):
+            for x in range(columns):
+                c = np.zeros((ch, cw, 4), np.uint8)
+                part = a[y * ch:(y + 1) * ch, x * cw:(x + 1) * cw]
+                c[:part.shape[0], :part.shape[1]] = part
+                cells.append(scale(c, tw, th))
+        # World map tiles: 15 colours for each, or they would not all fit into the video memory
+        fmt, pals, pal, tex, s, t, per, rows = pack_cells(cells, not ("/world/" in rel and cw <= 32 and len(cells) > 8))
+        return descriptor(ident, w, h, cw, ch, tw, th, per, columns, s, t, fmt, flags, pals, rows) + pal + tex
+
+    z = zoom(rel)
+    if z != 0.4 or not NEAR.match(rel):
+        return sheet(z, 0)
+    far = sheet(z, 8)
+    return far + b"\0" * (-len(far) % 4) + sheet(0.5, 0)
 
 
 def glyphs(path):
@@ -269,54 +308,71 @@ def glyphs(path):
     return out
 
 
-def soft(a, w, h):
-    """Like scale(), but edges stay half transparent."""
-    return np.array(Image.fromarray(a, "RGBA").convert("RGBa").resize((w, h), Image.LANCZOS).convert("RGBA"))
+def plain_one(c):
+    """The large font's 1 has a hook like a 2, which at this size reads as one: a plain 1 in its colours."""
+    solid = c[..., 3] > 0
+    top, bottom = np.nonzero(solid.any(1))[0][[0, -1]]
+    outline = min({tuple(int(k) for k in p) for p in c[solid]}, key=sum)
+    fill = np.zeros((c.shape[0], 9), bool)
+    fill[top + 1:bottom, 4:6] = True                   # the stem, a short nose, the foot
+    fill[top + 2:top + 4, 2:4] = True
+    fill[bottom - 2:bottom, 2:8] = True
+    out = np.zeros((c.shape[0], 9, 4), np.uint8)
+    around = np.zeros_like(fill)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            around |= np.roll(np.roll(fill, dy, 0), dx, 1)
+    out[around] = outline
+    for y in range(top, bottom + 1):
+        inner = [tuple(int(k) for k in p) for p in c[y][solid[y]] if tuple(int(k) for k in p) != outline]
+        if inner:
+            out[y, fill[y]] = max(set(inner), key=inner.count)
+    return out
 
 
-def smooth(cells):
-    """8 colours with 32 levels of opacity: (texel codes, palette)."""
-    n, (th, tw) = len(cells), cells[0].shape[:2]
-    flat = np.concatenate([c.reshape(-1, 4) for c in cells])
-    seen = flat[:, 3] > 8
-    pal, idx = quantise(flat[seen][:, :3], 8)
-    codes = np.zeros(len(flat), np.uint8)
-    codes[seen] = idx | (np.minimum(255, flat[seen][:, 3].astype(int) * 5 // 4) >> 3) << 3
-    v = np.zeros(16, np.uint16)
-    v[:len(pal)] = c15(pal)
-    return codes.reshape(n, th, tw), v.tobytes()
+def letters(path):
+    """The letters without the empty columns around them, as RGBA; the last row of a sheet may be empty."""
+    a = rgba(path)[1:]
+    out = []
+    for x, w in glyphs(path):
+        c = a[:, x:x + w]
+        if "font_large" in Path(path).name and len(out) == ord("1") - 33:
+            c = plain_one(c)
+        used = np.nonzero(c[..., 3].any(0))[0]
+        out.append(c[:, used[0]:used[-1] + 1] if len(used) else c[:, :1])
+    return out
 
 
-def smooth_picture(ident, a):
-    h, w = a.shape[:2]
-    tw, th = math.ceil(w * 0.4 - 1e-9), math.ceil(h * 0.4 - 1e-9)
-    codes, palette = smooth([soft(a, tw, th)])
-    s, t, per, rows = layout(1, tw, th)
-    return descriptor(ident, w, h, w, h, tw, th, per, 1, s, t, 6, 0, 1, rows) + palette + texture(list(codes), 6, s, per, rows)
-
-
-def convert_font(ident, path, a):
-    """Letters keep their own widths: each gets a 16-pixel cell, drawn from its left edge.
-
-    The game cuts letters by their place in the sheet, so the sheet is described as
-    16-pixel columns; the letters' places are moved to multiples of 16 (font_glyphs)."""
-    h = a.shape[0]
-    letters = glyphs(path)
-    cw, tw, th = 32, 13, math.ceil((h - 1) * 0.4)
+def letter_cells(path):
+    """Every letter in a cell of one even size: letters are shown pixel for pixel, and one
+    pixel of the DS is 2.5 of the original's coordinates."""
+    all_ = letters(path)
+    h = all_[0].shape[0]
+    tw, th = (max(c.shape[1] for c in all_) + 1) & ~1, (h + 1) & ~1
     cells = []
-    for start, w in letters:
-        c = np.zeros((h - 1, cw, 4), np.uint8)
-        n = min(w, cw)
-        c[:, :n] = a[1:, start:start + n]
-        cells.append(soft(c, tw, th))
-    codes, palette = smooth(cells)
+    for c in all_:
+        cell = np.zeros((th, tw, 4), np.uint8)
+        cell[:h, :c.shape[1]] = c
+        cells.append(cell)
+    return cells, tw, th
+
+
+FONT_COLUMNS = 96
+
+
+def convert_font(ident, path):
+    cells, tw, th = letter_cells(path)
     s, t, per, rows = layout(len(cells), tw, th)
-    columns = 128
-    return descriptor(ident, columns * cw, h - 1, cw, h - 1, tw, th, per, columns, s, t, 6, 4, 1, rows) + palette + texture(list(codes), 6, s, per, rows)
+    colours, idx, _ = indexed(cells, 15)               # one palette: a line of text is one texture setting
+    fmt, pal, tex = 3, palette_bytes(colours, 16), texture(idx, 3, s, per, rows)
+    cw, ch = tw * 5 // 2, th * 5 // 2
+    return descriptor(ident, FONT_COLUMNS * cw, ch, cw, ch, tw, th, per, FONT_COLUMNS, s, t, fmt, 4, 1, rows) + pal + tex
 
 
 def font_glyphs(path):
-    return b"".join(struct.pack("<HBB", i * 32, min(w, 32), 0) for i, (x, w) in enumerate(glyphs(path)))
+    """Place and width of each letter; the width in DS pixels, its outline shared with the next."""
+    _, tw, _ = letter_cells(path)
+    return b"".join(struct.pack("<HBB", i * tw * 5 // 2, c.shape[1], 0) for i, c in enumerate(letters(path)))
 
 
 # --- The lower screen (src/ds/Lower.cpp) ---
@@ -325,35 +381,54 @@ UI_COLOURS = [(0, 0, 0), (255, 255, 255), (176, 184, 200), (24, 32, 88), (72, 14
               (120, 16, 16), (16, 88, 24), (128, 88, 8), (16, 40, 128), (240, 64, 56), (72, 200, 72), (248, 208, 40), (64, 128, 248), (40, 40, 48)]
 
 
+# 16 x 16 pictures of the lower screen, in this order (Lower.cpp, Icon)
+ICONS = [("powerups/small", 16, 16), ("menu/menu_mode_small", 16, 16), ("world/world_powerupssmall", 16, 16), ("FILTERS", 16, 16),
+         ("menu/menu_player_select", 34, 32), ("menu/menu_boxed_numbers", 16, 16), ("menu/score_cards", 16, 16), ("menu/score_coins", 16, 16)]
+
+
 def convert_ui(paths):
-    """A dark copy of the menu background with 191 colours, the colours of the panels, and the
-    original's fonts at their full size: letters in up to 5 shades, 1 the outline."""
+    """A dark copy of the menu background with 127 colours, small pictures with 64, the colours of
+    the panels, and the original's fonts: letters in up to 5 shades, 1 the outline."""
     im = Image.open(paths["gfx/packs/Classic/menu/menu_background.png"]).convert("RGB").resize((256, 192), Image.LANCZOS)
     px = (np.array(im) * 0.45).astype(np.uint8)
-    pal, idx = quantise(px.reshape(-1, 3), 191)
+    pal, idx = quantise(px.reshape(-1, 3), 127)
+    icons, starts = [], []
+    for name, w, h in ICONS:
+        starts.append(len(icons))
+        rel = f"gfx/packs/Classic/{name}.png" if name != "FILTERS" else "gfx/packs/Classic/menu/menu_map_flags.png"
+        a = rgba(paths[rel])
+        if name == "menu/menu_player_select":          # nobody, player, computer
+            a = a[206:238, 32:32 + 3 * 34]
+        if name == "menu/menu_boxed_numbers":          # of the four players, in the four colours
+            a = a[:, :64]
+        for y in range(0, a.shape[0] - h + 1, h):
+            for x in range(0, a.shape[1] - w + 1, w):
+                icons.append(scale(a[y:y + h, x:x + w], 16, 16))
+    small, cells, _ = indexed(icons, 64)
     v = np.zeros(256, np.uint16)
     v[1:1 + len(pal)] = c15(pal)
+    v[128:128 + len(small)] = c15(small)
     v[192:192 + len(UI_COLOURS)] = c15(np.array(UI_COLOURS))
-    out = {"ui/lower.bin": v.tobytes() + (idx + 1).astype(np.uint8).tobytes()}
+    out = {"ui/lower.bin": v.tobytes() + (idx + 1).astype(np.uint8).tobytes(),
+           "ui/icons.bin": struct.pack(f"<{len(starts)}H", *starts) + b"".join(np.where(c > 0, c.astype(int) + 127, 0).astype(np.uint8).tobytes() for c in cells)}
     for name in ("small", "large"):
-        path = paths[f"gfx/packs/Classic/menu/menu_font_{name}.png"]
-        a = rgba(path)[1:]
-        colours = [tuple(int(k) for k in c) for c in np.unique(a[a[..., 3] > 0][:, :3], axis=0)]
+        shapes = letters(paths[f"gfx/packs/Classic/menu/menu_font_{name}.png"])
+        flat = np.concatenate([c.reshape(-1, 4) for c in shapes])
+        colours = [tuple(int(k) for k in c) for c in np.unique(flat[flat[:, 3] > 0][:, :3], axis=0)]
         colours.sort(key=sum)
         shade = {c: 1 if i == 0 else max(2, 5 - (i - 1)) for i, c in enumerate(colours)}
         head, body = b"", b""
-        letters = glyphs(path)
-        for x, w in letters:
-            head += struct.pack("<HBB", len(body), w, 0)
-            body += bytes(shade[tuple(int(k) for k in p[:3])] if p[3] else 0 for p in a[:, x:x + w].reshape(-1, 4))
-        out[f"ui/{name}.fnt"] = struct.pack("<BBBB", a.shape[0], len(letters), 0, letters[0][1]) + head + body
+        for c in shapes:
+            head += struct.pack("<HBB", len(body), c.shape[1], 0)
+            body += bytes(shade[tuple(int(k) for k in p[:3])] if p[3] else 0 for p in c.reshape(-1, 4))
+        out[f"ui/{name}.fnt"] = struct.pack("<BBBB", shapes[0].shape[0], len(shapes), 0, 0) + head + body
     return out
 
 
 # --- Characters -------------------------------------------------------------------
 
 def convert_skin(job):
-    """6 pictures, and 36 palettes: 4 team colours in 9 states (normal, invincible x 3, ...).
+    """6 pictures, the first two again at their full size, all at half size, and 36 palettes: 4 team colours in 9 states (normal, invincible x 3, ...).
 
     The original replaces single colours. A scaled pixel mixes several, so every pixel is
     a point of 36 colours, and pixels with similar points share a palette entry."""
@@ -366,8 +441,7 @@ def convert_skin(job):
             k = keys.get(tuple(int(v) for v in a[y, x, :3])) if a[y, x, 3] else None
             if k is not None:
                 looks[:, y, x, :3] = table[1:37, k]
-    tw = th = 13
-    small = np.stack([np.stack([scale(looks[p, :, f * 32:f * 32 + 32], tw, th) for f in range(6)]) for p in range(36)])
+    small = np.stack([np.stack([scale(looks[p, :, f * 32:f * 32 + 32], 13, 13) for f in range(6)]) for p in range(36)])
     solid = small[0, ..., 3] > 0
     points = small[..., :3][:, solid].transpose(1, 0, 2).reshape(int(solid.sum()), -1).astype(np.float32)
     # k-means from the most different points
@@ -386,7 +460,20 @@ def convert_skin(job):
     idx = np.zeros(solid.shape, np.uint8)
     idx[solid] = near + 1
     pals = b"".join(palette_bytes(centres.reshape(len(centres), 36, 3)[:, p].clip(0, 255).round().astype(np.uint8), 16) for p in range(36))
-    return pals + texture(list(idx), 3, 3, 4, 26)      # 64 texels wide, 4 cells in a row
+    # At full size: 32 x 32, the same palettes
+    full = looks[:, :, :64]
+    seen = full[0, ..., 3] > 0
+    points = full[..., :3][:, seen].transpose(1, 0, 2).reshape(int(seen.sum()), -1).astype(np.float32)
+    big = np.zeros(seen.shape, np.uint8)
+    big[seen] = ((points[:, None] - centres[None]) ** 2).sum(2).argmin(1) + 1
+    # And at half size, for the closer view of a match
+    near = np.stack([np.stack([scale(looks[p, :, f * 32:f * 32 + 32], 16, 16) for f in range(6)]) for p in range(36)])
+    seen = near[0, ..., 3] > 0
+    points = near[..., :3][:, seen].transpose(1, 0, 2).reshape(int(seen.sum()), -1).astype(np.float32)
+    half = np.zeros(seen.shape, np.uint8)
+    half[seen] = ((points[:, None] - centres[None]) ** 2).sum(2).argmin(1) + 1
+    # each 64 texels wide, 4 small cells in a row
+    return pals + texture(list(idx), 3, 3, 4, 26) + texture([big], 3, 3, 1, 32) + texture(list(half), 3, 3, 4, 32)
 
 
 # --- Maps ---------------------------------------------------------------------------
@@ -407,14 +494,41 @@ def animation(frames):
         return struct.pack("<HH", 0, 0)
     tiles, blocks = {}, b""
     n = 0
-    for y in range(0, 192, 8):
-        for x in range(0, 256, 8):
+    for y in range(0, frames[0].shape[0], 8):
+        for x in range(0, frames[0].shape[1], 8):
             b = [f[y:y + 8, x:x + 8].tobytes() for f in frames]
             if b[0] == b[1] == b[2] == b[3]:
                 continue
             blocks += struct.pack("<BB4H", x // 8, y // 8, *(tiles.setdefault(k, len(tiles)) for k in b))
             n += 1
+    blocks += b"\0" * (-len(blocks) % 4)               # the ARM9 reads the tiles in words
     return struct.pack("<HH", n, len(tiles)) + blocks + b"".join(tiles)
+
+
+def big_platform(frames, w, h, size):
+    """A platform like a whole airship: blocks of 80 x 80, `size` texels each. Every different block is
+    there once, and a table (frames x lines x columns) says which one is where; 65535: nothing."""
+    cols, lines = -(-w // 80), -(-h // 80)
+    known, cells, table = {}, [], []
+    for f in frames:
+        whole = np.zeros((lines * 80, cols * 80, 4), np.uint8)
+        whole[:h, :w] = f
+        small = scale(whole, cols * size, lines * size)
+        for y in range(lines):
+            for x in range(cols):
+                c = small[y * size:(y + 1) * size, x * size:(x + 1) * size]
+                if not c[..., 3].any():
+                    table.append(65535)
+                    continue
+                key = c.tobytes()
+                if key not in known:
+                    known[key] = len(cells)
+                    cells.append(c)
+                table.append(known[key])
+    pal, idx, _ = indexed(cells, 255)
+    s, t, per, rows = layout(len(cells), size, size)
+    entry = descriptor(0, w, h, 80, 80, size, size, per, len(frames), s, t, 4, 16, 1, rows) + palette_bytes(pal, 256) + texture(idx, 4, s, per, rows)
+    return entry + b"\0" * (-len(entry) % 4) + struct.pack(f"<{len(table)}H", *table)
 
 
 def layer(frames, w, h, opaque):
@@ -424,6 +538,9 @@ def layer(frames, w, h, opaque):
         for s in small: s[..., 3] = 255
     pal, idx, _ = indexed(small, 255)
     return palette_bytes(pal, 256), idx
+
+
+MINIMAP_W, MINIMAP_H = 144, 108                        # on the lower screen: src/ds/Lower.cpp
 
 
 def bake(job):
@@ -444,39 +561,47 @@ def bake(job):
         for _ in range(r.u32()):
             w, h = r.u32(), r.u32()
             platforms.append((w * 32, h * 32, [r.picture(w * 32, h * 32) for _ in range(r.u32())]))
-        preview_back, preview_front = r.picture(320, 240), r.picture(320, 240)
+        # The menus show the arena itself; its preview, with blocks and items, is the small map of a match
+        small = Image.fromarray(r.picture(320, 240), "RGBA")
+        small.alpha_composite(Image.fromarray(r.picture(320, 240), "RGBA"))
         thumb = r.picture(160, 120)
 
         parts = []                                     # each: LZ4 block, or empty
         def part(data):
             parts.append((len(data), lz4.block.compress(data, mode="high_compression", compression=12, store_size=False) if data else b""))
-        pal, idx = layer(back, 256, 192, True)
-        part(pal + idx[0].tobytes())
-        part(animation(idx))
-        # The front layer, only the lines that have something
-        pal, idx = layer(front, 256, 192, False)
-        used = np.nonzero(np.any(np.stack(idx), axis=(0, 2)))[0]
-        if len(used):
-            top, bottom = int(used[0]) & ~7, (int(used[-1]) | 7) + 1
-            part(struct.pack("<HH", top, bottom - top) + pal + idx[0][top:bottom].tobytes())
-        else:
-            part(b"")
-        part(animation(idx))
-        # Moving platforms, as pictures with one cell a frame
-        blob = struct.pack("<I", len(platforms))
-        for w, h, frames in platforms:
-            tw, th = math.ceil(w * 0.4 - 1e-9), math.ceil(h * 0.4 - 1e-9)
-            cells = [scale(f, tw, th) for f in frames]
-            fmt, pals, pb, tex, s, t, per, rows = pack_cells(cells)
-            entry = descriptor(0, w, h, w, h, tw, th, per, len(frames), s, t, fmt, 0, pals, rows) + pb + tex
-            blob += entry + b"\0" * (-len(entry) % 4)
-        part(blob)
-        pal, idx = layer([preview_back], 128, 96, True)
-        part(pal + idx[0].tobytes())
-        pal, idx = layer([preview_front], 128, 96, False)
-        part(pal + idx[0].tobytes() if idx[0].any() else b"")
+        def arena(w, h):                               # five parts: see Part in src/ds/Video.cpp
+            pal, idx = layer(back, w, h, True)
+            part(pal + idx[0].tobytes())
+            part(animation(idx))
+            # The front layer, only the lines that have something
+            pal, idx = layer(front, w, h, False)
+            used = np.nonzero(np.any(np.stack(idx), axis=(0, 2)))[0]
+            if len(used):
+                top, bottom = int(used[0]) & ~7, (int(used[-1]) | 7) + 1
+                px = idx[0][top:bottom]                # textures are 256 wide: what is right of that goes into another
+                part(struct.pack("<HH", top, bottom - top) + pal + px[:, :256].tobytes() + px[:, 256:].tobytes())
+            else:
+                part(b"")
+            part(animation(idx))
+            # Moving platforms, as pictures with one cell a frame
+            blob = struct.pack("<I", len(platforms))
+            for pw, ph, frames in platforms:
+                tw, th = math.ceil(pw * w / 640 - 1e-9), math.ceil(ph * w / 640 - 1e-9)
+                if tw * th * len(frames) > 12000:
+                    entry = big_platform(frames, pw, ph, w // 8)
+                else:
+                    cells = [scale(f, tw, th) for f in frames]
+                    fmt, pals, pb, tex, s, t, per, rows = pack_cells(cells)
+                    entry = descriptor(0, pw, ph, pw, ph, tw, th, per, len(frames), s, t, fmt, 0, pals, rows) + pb + tex
+                blob += entry + b"\0" * (-len(entry) % 4)
+            part(blob)
+        arena(256, 192)
         pal, idx = layer([thumb], 64, 48, True)
         part(pal + idx[0].tobytes())
+        arena(320, 240)
+        px = np.array(small.convert("RGB").resize((MINIMAP_W, MINIMAP_H), Image.LANCZOS))
+        pal, idx = quantise(px.reshape(-1, 3), 127)
+        part(palette_bytes(pal, 128) + (idx + 1).astype(np.uint8).tobytes())
         at, table, body = 8 * len(parts), b"", b""
         for size, data in parts:                       # {offset, unpacked size}
             table += struct.pack("<II", at + len(body), size)
@@ -564,6 +689,11 @@ def main():
     paths = {r: p for r, p in paths.items() if wanted(r)}
     skins = [r for r in paths if r.startswith("gfx/skins/") or "/modeskins/" in r]
     pictures = [r for r in paths if r.endswith(".png") and r not in skins and not r.endswith("/palette.png")]
+    for r in [r for r in pictures if r.endswith("menu/menu_match_select.png")]:
+        for n in range(4):                             # single game, tournament, tour, minigame
+            paths[f"{r}#{n}.png"] = paths[r]
+            pictures.append(f"{r}#{n}.png")
+        pictures.remove(r)
     for r, p in paths.items():
         if r.endswith((".map", ".txt", ".tls")):
             files[r] = p.read_bytes()
@@ -608,12 +738,15 @@ def main():
             f.write(struct.pack("<III", len(pictures), len(skins), table.shape[1]) + table.tobytes())
             f.write(b"\0" * (-(12 + table.size) % 4))
             for r in pictures + skins:
-                a = rgba(paths[r])
-                if "font" in Path(r).name:             # letters moved apart as in convert_font
-                    moved = np.zeros((a.shape[0] - 1, 128 * 32, 4), np.uint8)
-                    for i, (x, w) in enumerate(glyphs(paths[r])):
-                        moved[:, i * 32:i * 32 + min(w, 32)] = a[1:, x:x + min(w, 32)]
-                    a = moved
+                if "#" in r:
+                    a = np.array(match_picture(paths[r], int(r[-5])).convert("RGBA"))
+                elif "font" in Path(r).name:           # letters in cells as in convert_font
+                    cells, tw, th = letter_cells(paths[r])
+                    a = np.zeros((th * 5 // 2, FONT_COLUMNS * tw * 5 // 2, 4), np.uint8)
+                    for i, c in enumerate(cells):
+                        a[:, i * tw * 5 // 2:(i + 1) * tw * 5 // 2] = np.array(Image.fromarray(c, "RGBA").resize((tw * 5 // 2, th * 5 // 2), Image.NEAREST))
+                else:
+                    a = rgba(paths[r])
                 f.write(struct.pack("<II", *a.shape[1::-1]) + a.tobytes())
     print(f"{len(files)} files, {target.stat().st_size / 1e6:.1f} MB")
 

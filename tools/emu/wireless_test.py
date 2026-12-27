@@ -1,5 +1,6 @@
 """Two linked consoles: both restart, then run menus and matches in lockstep.
-  python tools/emu/wireless_test.py [seconds of play]"""
+  python tools/emu/wireless_test.py [seconds of play]
+Real key presses in real time: run it alone, not next to other emulators."""
 import random, struct, sys, time
 import dsemu, try_ as t
 
@@ -38,7 +39,7 @@ def linked(e):
     a, b = e[0], e[1]
     for c in (a, b):
         while t.probe(c)["ticks"] < 3: time.sleep(0.2)
-    for c in (a, b):                                   # title, then "Multiplayer"
+    for c in (a, b):                                   # title, then "Wireless Play"
         c.tap("A"); time.sleep(1.5)
         c.tap("DOWN"); c.tap("DOWN"); c.tap("A"); time.sleep(0.3)
     check(wait(a, "Choose") and wait(b, "Choose"), "the main menu opens the wireless room")
@@ -73,12 +74,14 @@ def main():
         time.sleep(5)
         play(a, b, seconds, ["LEFT", "RIGHT", "A", "A", "X"], "one player each")
         a.shot("builds/shots/w0.png"); b.shot("builds/shots/w1.png")
-        a.tap("SELECT"); time.sleep(0.5); a.tap("LEFT"); time.sleep(0.3); a.tap("A"); time.sleep(3)
+        a.tap("SELECT"); time.sleep(0.5)
+        if t.probe(a)["state"] == GAME: a.tap("LEFT"); time.sleep(0.3); a.tap("A")   # it asks first, unless the match is over
+        time.sleep(3)
         check(all(t.probe(c)["state"] != GAME for c in (a, b)) and link(b)[1] == "Playing", "one leaves the match: both are in the menu, still linked")
     with dsemu.Emu(consoles=2, gdb_port=6040) as e:
         a, b = linked(e)
         # Players: all four human; then two on each console choose with L and R
-        for key in "DOWN A RIGHT RIGHT DOWN RIGHT DOWN A UP A A".split(): a.tap(key); time.sleep(0.3)
+        for key in "DOWN RIGHT RIGHT A A RIGHT A UP LEFT A A".split(): a.tap(key); time.sleep(0.3)
         time.sleep(0.5)
         for c in (a, b):
             for key in "LR": c.tap(key); time.sleep(0.4)

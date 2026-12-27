@@ -14,7 +14,7 @@ extern CResourceManager* rm;
 //mariowar (x lives - counting down)
 CGM_Classic::CGM_Classic() : CGameMode()
 {
-    goal = 10;
+    goal = 5;  //DS port: 10 in the original
     gamemode = game_mode_classic;
 
     SetupModeStrings("Classic", "Lives", 5);

@@ -4,6 +4,7 @@
 #include "Game.h"
 #include "GameValues.h"
 #include "GSGameplay.h"
+#include "plat/Draw.hpp"
 #include "plat/Files.hpp"
 #include "plat/Link.hpp"
 #include "map.h"
@@ -146,6 +147,49 @@ bool MenuState::init()
     mCurrentMenu = mMainMenu.get();
     szCurrentMapName = mGameSettingsMenu->miMapField->GetMapName();
 
+    return true;
+}
+
+static const char* errorText(DisplayError error)
+{
+    switch (error) {
+        case DISPLAY_ERROR_READ_TOUR_FILE: return "This tour can't be read";
+        case DISPLAY_ERROR_READ_WORLD_FILE: return "This world can't be read";
+        case DISPLAY_ERROR_MAP_FILTER: return "No map fits all these filters";
+        default: return "";
+    }
+}
+
+void MenuState::page(UI_Page& page) const
+{
+    page.title = mCurrentMenu->Title();
+    page.back = mCurrentMenu->HasBack() && mCurrentMenu != mTournamentScoreboardMenu.get() && mCurrentMenu != mBonusWheelMenu.get();
+    mCurrentMenu->Cells(page.cells);
+    if (iDisplayError != DISPLAY_ERROR_NONE)
+        page.hint = errorText(iDisplayError);
+    else if (const char* hint = mCurrentMenu->Hint())
+        page.hint = hint;
+}
+
+bool ui_page(UI_Page& page)
+{
+    const GameState* state = GameStateManager::instance().currentState;
+    if (state == &GameplayState::instance())
+        return GameplayState::instance().page(page);
+    if (state == &MenuState::instance()) {
+        MenuState::instance().page(page);
+        return true;
+    }
+    //The title screen
+    page.title = "Super Mario War DS";
+    page.hint = "Press A to begin";
+    for (const char* line : {"A tribute to Nintendo", "and Samuele Poletto", "", "Created by", "Florian Hufsky, Two52,", "Steven Graff, Jared", "and many others"}) {
+        UI_Cell cell;
+        cell.kind = UI_Cell::Text;
+        cell.on = cell.label.empty() && !strcmp(line, "Created by");
+        cell.label = line;
+        page.cells.push_back(std::move(cell));
+    }
     return true;
 }
 
@@ -766,6 +810,7 @@ void MenuState::update()
 
                 ResetTournamentBackToMainMenu();
                 mWorldMenu->miWorldStop->setVisible(false);
+                mWorldMenu->miWorld->setVisible(true);
             }
         } else if (MENU_CODE_BONUS_DONE == code) {
             if (mBonusWheelMenu->miBonusWheel->GetPowerupSelectionDone()) {
@@ -929,24 +974,18 @@ void MenuState::update()
     //--------------- draw everything ----------------------
 
     //Don't draw backdrop for world
-    if (mCurrentMenu != mWorldMenu.get())
-        rm->menu_backdrop.draw(0, 0);
-    else
+    if (mCurrentMenu != mWorldMenu.get()) {
+        if (!mCurrentMenu->FillsTop())
+            rm->menu_backdrop.draw(0, 0);
+    } else
         SDL_FillRect(screen, NULL, SDL_MapRGB(screen->format, 0, 0, 0));
 
     mCurrentMenu->Update();
     mCurrentMenu->Draw();
 
     if (iDisplayError > DISPLAY_ERROR_NONE) {
-        rm->spr_selectfield.draw(70, 400, {0, 0, 484, 32});
-        rm->spr_selectfield.draw(554, 400, {496, 0, 16, 32});
-
-        if (iDisplayError == DISPLAY_ERROR_READ_TOUR_FILE)
-            rm->menu_font_large.drawCentered(320, 405, "Error Reading Tour File!");
-        if (iDisplayError == DISPLAY_ERROR_READ_WORLD_FILE)
-            rm->menu_font_large.drawCentered(320, 405, "Error Reading World File!");
-        else if (iDisplayError == DISPLAY_ERROR_MAP_FILTER)
-            rm->menu_font_large.drawCentered(320, 405, "No Maps Meet All Filter Conditions!");
+        plat::drawFill({0, 200, 640, 80}, 0x901010, 255);
+        rm->menu_font_small.drawCentered(320, 222, errorText(iDisplayError));
 
         if (--iDisplayErrorTimer == 0)
             iDisplayError = DISPLAY_ERROR_NONE;
@@ -1277,7 +1316,7 @@ void MenuState::DisplayControllingTeamMessage(short iControlTeam)
     else
         sprintf(szMessage, "Team %d Is In Control", iControlTeam + 1);
 
-    mCurrentMenu->AddEyeCandy<EC_Announcement>(&rm->menu_font_large, &rm->spr_announcementicons, szMessage, iControlTeam < 0 ? 4 : game_values.colorids[game_values.teamids[iControlTeam][0]], 120, 100);
+    mCurrentMenu->AddEyeCandy<EC_Announcement>(&rm->menu_font_small, &rm->spr_announcementicons, szMessage, iControlTeam < 0 ? 4 : game_values.colorids[game_values.teamids[iControlTeam][0]], 120, 100);
 }
 
 void MenuState::Exit()

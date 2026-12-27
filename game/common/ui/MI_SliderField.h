@@ -11,9 +11,8 @@ public:
     void SetPosition(short x, short y);
 
     //Draws every frame
-    void Draw() override;
+    void Cells(std::vector<UI_Cell>& cells) override;
     //Sends player input to control on every frame
-    MenuCodeEnum SendInput(CPlayerInput * playerInput) override;
 
 protected:
     gfxSprite* m_sprSlider;

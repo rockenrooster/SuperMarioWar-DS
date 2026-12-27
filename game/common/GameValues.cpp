@@ -121,7 +121,8 @@ void CGameValues::init()
 {
     //set standard game values
     playercontrol[0]  = 1;
-    playercontrol[1]  = 1;
+    playercontrol[1]  = 2;  //DS port: one person against two computer players
+    playercontrol[2]  = 2;
     showfps       = false;
     frameadvance    = false;
     autokill      = false;
@@ -294,7 +295,7 @@ void CGameConfig::ReadBinaryConfig(const std::vector<uint8_t>& data)
     version.minor = options.read_i32();
     version.patch = options.read_i32();
     version.build = options.read_i32();
-    if (GAME_VERSION != version)
+    if (GAME_VERSION != version && Version {2, 0, 0, 1} != version)
         return;
 
     spawnstyle = static_cast<SpawnStyle>(options.read_u8());
@@ -390,6 +391,16 @@ void CGameConfig::ReadBinaryConfig(const std::vector<uint8_t>& data)
     sfx_setsoundvolume(soundvolume);
     options.read_raw(inputConfiguration, sizeof(inputConfiguration));
     maplist->ReadFilters(options);
+
+    //DS port: releases up to 2.0 began with two people on one console and 10 lives.
+    //Who kept that gets the new start once; everything else stays as it was chosen.
+    if (GAME_VERSION != version) {
+        if (playercontrol[0] == 1 && playercontrol[1] == 1 && playercontrol[2] == 0 && playercontrol[3] == 0) {
+            playercontrol[1] = playercontrol[2] = 2;
+        }
+        if (gamemodes[game_mode_classic]->goal == 10)
+            gamemodes[game_mode_classic]->goal = 5;
+    }
 }
 
 void CGameConfig::WriteConfig() const

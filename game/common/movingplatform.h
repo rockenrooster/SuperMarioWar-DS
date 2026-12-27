@@ -55,6 +55,16 @@ class MovingPlatform
     const TilesetTile& tileAt(size_t col, size_t row) const;
     TileType tileTypeAt(size_t col, size_t row) const;
 
+    /// DS port, for the small map: calls what(x, y) with the corner of every tile that is there.
+    template <class What> void eachTile(What what) const {
+        for (short col = 0; col < iTileWidth; col++) {
+            for (short row = 0; row < iTileHeight; row++) {
+                if (tileAt(col, row).iID != TILESETNONE)
+                    what(ix - iHalfWidth + col * 32, iy - iHalfHeight + row * 32);
+            }
+        }
+    }
+
     /// Shows a finished picture from the data pack instead of tiles.
 		void setPicture(const std::string& mapfile, size_t index, bool fPreview);
 		void paintSpriteAt(const gfxSprite& spr, size_t col, size_t row);

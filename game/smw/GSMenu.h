@@ -6,6 +6,7 @@
 #include <memory>
 #include <vector>
 
+struct UI_Page;
 class UI_Menu;
 
 class UI_BonusWheelMenu;
@@ -49,6 +50,7 @@ class MenuState : public GameState
         void update() override;
 
         static MenuState& instance();
+        void page(UI_Page& page) const;  ///< DS port: the lower screen
 
         /// DS port, for tests: starts the current mode on a map without the menus.
         void StartDirect(const std::string& mapfile);
@@ -102,8 +104,8 @@ class MenuState : public GameState
 		std::unique_ptr<UI_TournamentScoreboardMenu> mTournamentScoreboardMenu;
 		std::unique_ptr<UI_BonusWheelMenu> mBonusWheelMenu;
 
-		DisplayError iDisplayError;
-		short iDisplayErrorTimer;
+		DisplayError iDisplayError = DISPLAY_ERROR_NONE;
+		short iDisplayErrorTimer = 0;
 		bool fNeedMenuMusicReset;
 
 		const char * szCurrentMapName;

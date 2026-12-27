@@ -29,6 +29,9 @@ void CPlayerInput::ClearPressedKeys(short iGameState)
         }
     }
 
+    for (Tap& tap : taps)
+        tap.fPressed = false;
+
     iPressedKey = 0;
 }
 
@@ -76,9 +79,15 @@ void CPlayerInput::Update(short iGameState)
 
     //As with the original's keyboard events, only a button that goes down counts as pressed,
     //also when the keys were reset or got another meaning while it was held
-    Uint16 iNewButtons[plat::MAX_CONSOLES];
+    Uint16 iNewButtons[plat::MAX_CONSOLES], iPads[plat::MAX_CONSOLES];
     for (int iConsole = 0; iConsole < plat::MAX_CONSOLES; iConsole++) {
-        iNewButtons[iConsole] = plat::pads[iConsole] & ~iOldButtons[iConsole];
+        Tap& tap = taps[iConsole];
+        tap.fPressed = plat::isTap(plat::pads[iConsole]) && !plat::isTap(iOldButtons[iConsole]);
+        tap.iCell = plat::tapped(plat::pads[iConsole]) & 127;
+        tap.iAction = plat::tapped(plat::pads[iConsole]) >> 7;
+        tap.iPlayer = iConsole < iHumanCount ? iHumans[iConsole] : -1;
+        iPads[iConsole] = plat::isTap(plat::pads[iConsole]) ? 0 : plat::pads[iConsole];
+        iNewButtons[iConsole] = iPads[iConsole] & ~(plat::isTap(iOldButtons[iConsole]) ? 0 : iOldButtons[iConsole]);
         iOldButtons[iConsole] = plat::pads[iConsole];
     }
 
@@ -99,8 +108,12 @@ void CPlayerInput::Update(short iGameState)
 
         const CInputPlayerControl& control = game_values.inputConfiguration[iShare][fShared];
         for (int iKey = 0; iKey < NUM_KEYS; iKey++) {
-            iKeys[iHumans[iHuman]][iKey] = control.inputGameControls[iGameState].keys[iKey] & plat::pads[iConsole];
-            fNew[iHumans[iHuman]][iKey] = control.inputGameControls[iGameState].keys[iKey] & iNewButtons[iConsole];
+            SDL_Keycode iButtons = control.inputGameControls[iGameState].keys[iKey];
+            //The lower screen's own buttons for pause and exit
+            if (iGameState == 0 && iShare == 0 && iKey >= 6)
+                iButtons |= iKey == 6 ? plat::BTN_TOUCH_LEFT : plat::BTN_TOUCH_RIGHT;
+            iKeys[iHumans[iHuman]][iKey] = iButtons & iPads[iConsole];
+            fNew[iHumans[iHuman]][iKey] = iButtons & iNewButtons[iConsole];
         }
     }
 
@@ -108,8 +121,8 @@ void CPlayerInput::Update(short iGameState)
     if (iHumanCount == 0) {
         for (int iConsole = 0; iConsole < plat::consoles; iConsole++) {
             for (int iKey = 6; iKey < NUM_KEYS; iKey++) {
-                const SDL_Keycode iButtons = game_values.inputConfiguration[0][0].inputGameControls[0].keys[iKey];
-                iKeys[0][iKey] |= iButtons & plat::pads[iConsole];
+                const SDL_Keycode iButtons = game_values.inputConfiguration[0][0].inputGameControls[0].keys[iKey] | (iKey == 6 ? plat::BTN_TOUCH_LEFT : plat::BTN_TOUCH_RIGHT);
+                iKeys[0][iKey] |= iButtons & iPads[iConsole];
                 fNew[0][iKey] |= (iButtons & iNewButtons[iConsole]) != 0;
             }
         }

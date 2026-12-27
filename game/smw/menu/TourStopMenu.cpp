@@ -42,8 +42,7 @@ UI_TourStopMenu::UI_TourStopMenu()
 
 void UI_TourStopMenu::OpenExitDialog()
 {
-    miTourStopExitDialogImage->setVisible(true);
-    miTourStopExitDialogExitTourText->setVisible(true);
+    BeginDialog("Leave the Tour?", miTourStopExitDialogYesButton, miTourStopExitDialogNoButton);
     miTourStopExitDialogYesButton->setVisible(true);
     miTourStopExitDialogNoButton->setVisible(true);
 
@@ -56,8 +55,7 @@ void UI_TourStopMenu::OpenExitDialog()
 
 void UI_TourStopMenu::CloseExitDialog()
 {
-    miTourStopExitDialogImage->setVisible(false);
-    miTourStopExitDialogExitTourText->setVisible(false);
+    EndDialog();
     miTourStopExitDialogYesButton->setVisible(false);
     miTourStopExitDialogNoButton->setVisible(false);
 

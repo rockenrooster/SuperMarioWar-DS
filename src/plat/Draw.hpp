@@ -31,7 +31,7 @@ struct Image {
     uint32_t paletteBytes() const { return palettes * (format == 4 ? 512u : 32u); }
 };
 static_assert(sizeof(Image) == 32);
-enum ImageFlags : uint8_t { IMAGE_BACKDROP = 1, IMAGE_SOLID = 2, IMAGE_FONT = 4 };  // backdrop: fills the screen, 256 x 192
+enum ImageFlags : uint8_t { IMAGE_BACKDROP = 1, IMAGE_SOLID = 2, IMAGE_FONT = 4, IMAGE_NEAR = 8, IMAGE_BLOCKS = 16 };  // backdrop: fills the screen, 256 x 192; near: the same at half size follows, aligned to 4; blocks: a table of them follows
 
 struct Source {                                        // what a blit takes its pixels from
     enum Kind : uint8_t { Nothing, File, Skin, Platform, MapBack, MapFront, MapPreviewBack, MapPreviewFront, MapThumb } kind = Nothing;
@@ -77,6 +77,18 @@ void drawDarkness(const std::vector<Light>& lights);   // black everywhere else;
 
 // Everything drawn to the screen is cut at this window; nullptr: the whole screen.
 void setWindow(const SDL_Rect* window);
+
+// Until the next call, everything drawn to the screen is moved and scaled:
+// screen = (x - left) * times / of. setView() ends it. Letters move, but keep their size.
+void setView(int times = 1, int of = 1, int left = 0, int top = 0);
+bool viewSet();
+struct NoView {                                        // while it exists: the screen itself
+    NoView();
+    ~NoView();
+    int times, of, left, top;
+};
+int viewX(int x);                                      // where a place would be drawn
+int viewY(int y);
 
 // The last frame's rectangles again, for a paused game: the original leaves its screen
 // alone then, the DS has to draw it anew. Call before drawing anything else.

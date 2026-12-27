@@ -78,6 +78,16 @@ class CPlayerInput
 		//The team select screen: two players of one console use half of it each
 		bool fSplitMenu = false;
 
+		//DS port: what was touched on the lower screens. A console sends it in place of its buttons,
+		//with left and right set, which no d-pad does (src/plat/Pads.hpp)
+		enum { TAP_CELL, TAP_LEFT, TAP_RIGHT, TAP_BACK, TAP_FOCUS };
+		struct Tap {
+			bool fPressed = false;
+			short iPlayer = -1;  //the first player of that console
+			unsigned short iCell = 0, iAction = 0;
+		};
+		Tap taps[4];
+
 		Uint16 iOldButtons[4] {};  //the consoles' buttons in the frame before
 
 		//Use these structures to see what input has been pressed

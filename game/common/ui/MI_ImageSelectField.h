@@ -12,7 +12,7 @@ public:
         short width, short indent,
         short imageHeight, short imageWidth);
 
-    void Draw() override;
+    void Cells(std::vector<UI_Cell>& cells) override;
 
 private:
     gfxSprite* spr_image = nullptr;

@@ -2,6 +2,7 @@
 #define UIMENU_H
 
 #include "eyecandy.h"
+#include "ui/Cells.h"
 #include "ui/MenuCode.h"
 
 #include <memory>
@@ -33,6 +34,7 @@ public:
 
     MenuCodeEnum SendInput(CPlayerInput* playerInput);
     void Update();
+    bool FillsTop() const;
     void Draw();
 
     template<typename T, typename... Args>
@@ -53,7 +55,16 @@ public:
         fAllowExitButton = allowExit;
     }
 
-    MenuCodeEnum MouseClick(short iMouseX, short iMouseY);
+    /// DS port: the page on the lower screen.
+    void Cells(std::vector<UI_Cell>& cells);
+    std::string Title() const;
+    const char* Hint() const;
+    bool HasBack() const { return cancelCode != MENU_CODE_NONE; }
+    /// Only these two can be chosen until EndDialog.
+    void BeginDialog(std::string title, UI_Control* yes, UI_Control* no);
+    void EndDialog();
+    bool InDialog() const { return m_dialog[0]; }
+    void setTitle(std::string title) { m_title = std::move(title); }
 
     bool IsModifying() const {
         return fModifyingItem;
@@ -62,13 +73,21 @@ public:
     void Refresh();
 
 protected:
-    MenuCodeEnum MoveNextControl(MenuNavDirection iDirection);
+    void DrawFocus();
+    void Focus(UI_Control* control, short part);
+    MenuCodeEnum Tapped(unsigned cell, unsigned action);
+    MenuCodeEnum Chosen(MenuCodeEnum code);
 
     std::vector<std::unique_ptr<UI_Control>> controls;
 
     UI_Control* m_initialFocus = nullptr;
     UI_Control* m_currentFocus = nullptr;
     UI_Control* m_savedCurrent = nullptr;
+    short m_part = 0;  ///< which cell of the focused control
+    short m_repeat[4] {};  ///< frames a direction has been held
+    UI_Control* m_dialog[2] {};
+    std::string m_dialogTitle, m_title;
+    std::vector<UI_Cell> m_cells;
 
     MenuCodeEnum cancelCode = MENU_CODE_NONE;
     bool fModifyingItem = false;

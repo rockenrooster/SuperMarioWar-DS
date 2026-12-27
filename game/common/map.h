@@ -284,6 +284,9 @@ class CMap
 		std::vector<AnimatedTile*> animatedtiles;
 
                 std::vector<MovingPlatform*> platforms;
+	public:
+		const std::vector<MovingPlatform*>& movingPlatforms() const { return platforms; }  ///< DS port
+	private:
 		std::list<MovingPlatform*> tempPlatforms;
 
                 std::vector<MapItem> mapitems;

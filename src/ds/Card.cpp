@@ -49,10 +49,10 @@ std::vector<uint8_t> unpack(const std::string& file, int part) {
     plat::FileInfo f;
     if (!plat::find(file + ".gfx", f)) plat::fatal("No pictures for " + file);
     uint32_t e[4] = {};
-    plat::read(f.offset + part * 8, e, part == 7 ? 8 : 16);
+    plat::read(f.offset + part * 8, e, part == LAST_PART ? 8 : 16);
     std::vector<uint8_t> out(e[1]);
     if (!e[1]) return out;
-    const uint32_t end = part == 7 ? f.size : e[2];
+    const uint32_t end = part == LAST_PART ? f.size : e[2];
     std::vector<uint8_t> packed(end - e[0]);
     plat::read(f.offset + e[0], packed.data(), packed.size());
     lz4(packed.data(), out.data(), out.data() + out.size());

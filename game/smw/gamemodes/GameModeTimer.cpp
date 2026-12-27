@@ -3,6 +3,9 @@
 #include "GameValues.h"
 #include "GlobalConstants.h"
 #include "ResourceManager.h"
+#include "plat/Draw.hpp"
+
+#include <string>
 
 extern CGameValues game_values;
 extern CResourceManager* rm;
@@ -53,15 +56,12 @@ short GameTimerDisplay::RunClock()
 
 void GameTimerDisplay::Draw()
 {
-    rm->spr_timershade.draw(iScoreOffsetX, 5);
-    rm->spr_scoretext.draw(iDigitRightDstX, 13, {iDigitRightSrcX, 0, 16, 16});
-
-    if (iDigitLeftSrcX > 0) {
-        rm->spr_scoretext.draw(iDigitMiddleDstX, 13, {iDigitMiddleSrcX, 0, 16, 16});
-        rm->spr_scoretext.draw(iDigitLeftDstX, 13, {iDigitLeftSrcX, 0, 16, 16});
-    } else if (iDigitMiddleSrcX > 0) {
-        rm->spr_scoretext.draw(iDigitMiddleDstX, 13, {iDigitMiddleSrcX, 0, 16, 16});
-    }
+    //DS port: in readable size, in the middle of the screen wherever the camera is
+    const plat::NoView screen;
+    const std::string time = std::to_string(timeleft);
+    const int iWidth = rm->game_font_large.getWidth(time) + 30;
+    plat::drawFill({320 - iWidth / 2, 0, iWidth, 72}, 0, 110);
+    rm->game_font_large.drawCentered(320, 2, time);
 }
 
 void GameTimerDisplay::SetDigitCounters()

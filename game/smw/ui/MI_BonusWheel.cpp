@@ -19,6 +19,7 @@ extern CResourceManager* rm;
 MI_BonusWheel::MI_BonusWheel(short x, short y)
     : UI_Control(x, y)
 {
+    ShowOnTop();
     for (short iImage = 0; iImage < NUMBONUSITEMSONWHEEL; iImage++) {
         dSelectionSector[iImage] = (float)iImage * TWO_PI / (float)(NUMBONUSITEMSONWHEEL);
 
@@ -185,6 +186,31 @@ void MI_BonusWheel::Update()
     }
 }
 
+void MI_BonusWheel::Cells(std::vector<UI_Cell>& cells)
+{
+    UI_Cell cell;
+    cell.control = this;
+    cell.selected = true;
+    if (fPowerupSelectionDone) {
+        UI_Cell item;
+        item.kind = UI_Cell::Info;
+        item.control = this;
+        item.label = powerupName(iSelectedPowerup);
+        item.icon = ICON_ITEM + iSelectedPowerup;
+        cells.push_back(std::move(item));
+        cell.label = "Continue";
+    } else {
+        cell.label = fPressedSelect || iState == 0 || fCpuControlled ? "..." : "Stop!";
+    }
+    cells.push_back(std::move(cell));
+}
+
+const std::string* MI_BonusWheel::Title() const
+{
+    static const std::string title = "Bonus Wheel";
+    return &title;
+}
+
 void MI_BonusWheel::Draw()
 {
     if (!m_visible)
@@ -209,10 +235,7 @@ void MI_BonusWheel::Draw()
         miPlayerImages[iPlayer]->Draw();
     }
 
-    miContinueButton->Draw();
 
-    if (iState == 1 && !fPressedSelect)
-        rm->menu_font_large.drawCentered(App::screenWidth/2, m_pos.y + 390, "Press a Button To Stop The Wheel");
 }
 
 void MI_BonusWheel::Reset(bool fTournament)

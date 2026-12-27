@@ -30,7 +30,6 @@ public:
     const char * GetMapName() { return szMapName; }
     std::string GetMapFilePath() const;
 
-    virtual void SetDimensions(short iWidth, short iIndent);
 
 protected:
 
@@ -44,7 +43,6 @@ protected:
     short iWidth, iIndent;
     char szMapName[256];
 
-    short iSlideListOut;
 };
 
 #endif // UI_MAP_PREVIEW

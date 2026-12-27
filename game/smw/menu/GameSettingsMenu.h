@@ -39,7 +39,6 @@ private:
     MI_Button* miMapFiltersButton = nullptr;
     MI_Button* miMapThumbnailsButton = nullptr;
 
-    MI_Image* miMapFiltersOnImage = nullptr;
 
     MI_Image* miGameSettingsLeftHeaderBar = nullptr;
     MI_Image* miGameSettingsMenuRightHeaderBar = nullptr;

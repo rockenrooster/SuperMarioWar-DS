@@ -4,12 +4,16 @@
 #include "GameState.h"
 #include "input.h"
 
+struct UI_Page;
+
 class GameplayState : public GameState
 {
     public:
         void update();
 
         static GameplayState& instance();
+        bool page(UI_Page& page) const;  ///< DS port: the pause dialog on the lower screen
+        short respawnSeconds(short iPlayer) const { return respawnCount[iPlayer]; }
 
         template <class State> friend void renewState(State&);
     private:

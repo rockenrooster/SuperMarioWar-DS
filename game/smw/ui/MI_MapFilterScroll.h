@@ -30,30 +30,17 @@ class MI_MapFilterScroll : public UI_Control {
 public:
     MI_MapFilterScroll(gfxSprite* nspr, short x, short y, short width, short numlines);
 
-    void Update() override;
-    void Draw() override;
+    void Cells(std::vector<UI_Cell>& cells) override;
+    const std::string* Title() const override;
+    const char* Hint() const override;
     MenuCodeEnum SendInput(CPlayerInput * playerInput) override;
     MenuCodeEnum Modify(bool modify) override;
 
     void Add(std::string name, short icon);
 
-    bool MoveNext();
-    bool MovePrev();
-
 private:
+    void Switch();
 
     std::vector<MFS_ListItem*> items;
-    std::vector<MFS_ListItem*>::iterator current;
-
-    gfxSprite* spr = nullptr;
-
-    short iSelectedColumn = 0;
-    short iNumLines = 0;
-    short iSelectedLine = 0;
-    unsigned short iIndex = 0;
-    short iWidth = 0;
-    short iOffset = 0;
-
-    short iTopStop = 0;
-    short iBottomStop = 0;
+    size_t iIndex = 0;
 };

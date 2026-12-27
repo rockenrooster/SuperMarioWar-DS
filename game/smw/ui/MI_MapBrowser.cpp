@@ -1,4 +1,7 @@
 #include "MI_MapBrowser.h"
+#include "MapTitles.h"
+
+#include "plat/Draw.hpp"
 
 #include "Game.h"
 #include "GameValues.h"
@@ -28,15 +31,7 @@ inline void smallDelay() {}
 MI_MapBrowser::MI_MapBrowser()
     : UI_Control(0, 0)
 {
-    srcRectBackground.x = 0;
-    srcRectBackground.y = 0;
-    srcRectBackground.w = App::screenWidth;
-    srcRectBackground.h = App::screenHeight;
-
-    dstRectBackground.x = 0;
-    dstRectBackground.y = 0;
-    dstRectBackground.w = 160;
-    dstRectBackground.h = 120;
+    ShowOnTop();
 }
 
 void MI_MapBrowser::Update()
@@ -52,51 +47,43 @@ void MI_MapBrowser::Update()
 
 void MI_MapBrowser::Draw()
 {
-    if (!m_visible)
-        return;
-
-    SDL_Rect rSrc = {0, 0, 160, 120};
-    SDL_Rect rDst = {0, 0, 160, 120};
-
-    for (short iRow = 0; iRow < 3; iRow++) {
-        rDst.y = iRow * 150 + 30;
-
-        for (short iCol = 0; iCol < 3; iCol++) {
-            if (iSelectedCol != iCol || iSelectedRow != iRow) {
-                if (iRow * 3 + iCol + iPage * 9 >= iMapCount)
-                    break;
-
-                rDst.x = iCol * 200 + 40;
-
-                mapSurfaces[iRow * 3 + iCol].draw(rSrc, blitdest, rDst);
-
-                if (iType == 0) {
-                    if (mapListNodes[iRow * 3 + iCol]->pfFilters[game_values.selectedmapfilter])
-                        rm->menu_map_filter.draw(rDst.x, rDst.y, {iFilterTagAnimationFrame, 24, 24, 24});
-                }
-
-                rm->menu_font_large.drawChopRight(rDst.x, rDst.y + 120, 165, mapNames[iRow * 3 + iCol].c_str());
-            }
+    //DS port: only the pictures; the names are below (Cells)
+    for (short iMap = 0; iMap < 9 && iMap + iPage * 9 < iMapCount; iMap++) {
+        const short iX = iMap % 3 * 200 + 40, iY = iMap / 3 * 150 + 30;
+        if (iMap == iSelectedRow * 3 + iSelectedCol) {
+            plat::drawFill({iX - 15, iY - 15, 190, 150}, 0x000000, 255);
+            plat::drawFill({iX - 10, iY - 10, 180, 140}, 0xFFF060, 255);
+        } else {
+            plat::drawFill({iX - 5, iY - 5, 170, 130}, 0x000000, 255);
         }
+        mapSurfaces[iMap].draw({0, 0, 160, 120}, blitdest, Vec2i {iX, iY});
+        if (iType == 0 && mapListNodes[iMap]->pfFilters[game_values.selectedmapfilter])
+            rm->menu_map_filter.drawStretch({iFilterTagAnimationFrame, 24, 24, 24}, blitdest, {iX, iY, 48, 48});
     }
+}
 
-           //Draw the selected map
-    rDst.y = iSelectedRow * 150 + 30;
-    rDst.x = iSelectedCol * 200 + 40;
+const std::string* MI_MapBrowser::Title() const
+{
+    return &sTitle;
+}
 
-    rm->menu_dialog.draw(rDst.x - 16, rDst.y - 16, {0, 0, 176, 148});
-    rm->menu_dialog.draw(rDst.x + 160, rDst.y - 16, {496, 0, 16, 148});
-    rm->menu_dialog.draw(rDst.x - 16, rDst.y + 132, {0, 464, 176, 16});
-    rm->menu_dialog.draw(rDst.x + 160, rDst.y + 132, {496, 464, 16, 16});
+const char* MI_MapBrowser::Hint() const
+{
+    return iType == 0 ? "A  In the filter     B  Done" : "A  Choose     B  Back";
+}
 
-    mapSurfaces[iSelectedRow * 3 + iSelectedCol].draw(rSrc, blitdest, rDst);
-
-    if (iType == 0) {
-        if (mapListNodes[iSelectedRow * 3 + iSelectedCol]->pfFilters[game_values.selectedmapfilter])
-            rm->menu_map_filter.draw(rDst.x, rDst.y, {iFilterTagAnimationFrame, 24, 24, 24});
+void MI_MapBrowser::Cells(std::vector<UI_Cell>& cells)
+{
+    for (short iMap = 0; iMap < 9 && iMap + iPage * 9 < iMapCount; iMap++) {
+        UI_Cell cell;
+        cell.kind = UI_Cell::Small;
+        cell.control = this;
+        cell.part = iMap;
+        cell.selected = iMap == iSelectedRow * 3 + iSelectedCol;
+        cell.on = iType == 0 && mapListNodes[iMap]->pfFilters[game_values.selectedmapfilter];
+        cell.label = mapTitle(mapNames[iMap]);
+        cells.push_back(std::move(cell));
     }
-
-    rm->menu_font_large.drawChopRight(rDst.x, rDst.y + 120, 165, mapNames[iSelectedRow * 3 + iSelectedCol].c_str());
 }
 
 MenuCodeEnum MI_MapBrowser::Modify(bool modify)
@@ -107,6 +94,20 @@ MenuCodeEnum MI_MapBrowser::Modify(bool modify)
 
 MenuCodeEnum MI_MapBrowser::SendInput(CPlayerInput * playerInput)
 {
+    //A touched name: select it, and the same as A
+    for (const CPlayerInput::Tap& tap : playerInput->taps) {
+        if (!tap.fPressed || (iControllingTeam != -1 && (tap.iPlayer < 0 || iControllingTeam != LookupTeamID(tap.iPlayer))))
+            continue;
+        if (tap.iAction == CPlayerInput::TAP_BACK)
+            return MENU_CODE_MAP_BROWSER_EXIT;
+        if (tap.iCell < 9 && tap.iCell + iPage * 9 < iMapCount) {
+            iSelectedRow = tap.iCell / 3;
+            iSelectedCol = tap.iCell % 3;
+            iSelectedIndex = tap.iCell + iPage * 9;
+            playerInput->outputControls[tap.iPlayer < 0 ? 0 : tap.iPlayer].menu_select.fPressed = true;
+        }
+    }
+
     for (int iPlayer = 0; iPlayer < 4; iPlayer++) {
         //Only allow the controlling team to control the menu (if there is one)
         if (iControllingTeam != -1) {
@@ -243,6 +244,7 @@ void MI_MapBrowser::Reset(short type)
 
 void MI_MapBrowser::LoadPage(short page, bool fUseFilters)
 {
+    sTitle = "Maps " + std::to_string(page + 1) + "/" + std::to_string((iMapCount + 8) / 9);
     for (short iMap = 0; iMap < 9; iMap++) {
         short iIndex = iMap + page * 9;
 

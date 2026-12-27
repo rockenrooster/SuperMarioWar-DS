@@ -12,6 +12,7 @@ public:
 
     void init() override;
     void draw_background() override;
+        void page(struct UI_Page& page) const;  ///< DS port: the lower screen
 
     //Override so it doesn't display winner text after you choose a powerup
     void think() override {}

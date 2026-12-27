@@ -313,7 +313,8 @@ void CResourceManager::loadMenuGraphics()
     menu_player_select = builder("gfx/packs/menu/menu_player_select.png").create();
     menu_dialog = builder("gfx/packs/menu/menu_dialog.png").create();
     menu_map_filter = builder("gfx/packs/menu/menu_map_filter.png").create();
-    menu_match_select = builder("gfx/packs/menu/menu_match_select.png").create();
+    for (int i = 0; i < 4; i++)
+        menu_match_select[i] = builder("gfx/packs/menu/menu_match_select.png#" + std::to_string(i) + ".png").create();
 
     menu_verticalarrows = builder("gfx/packs/menu/menu_vertical_arrows.png").create();
 

@@ -14,7 +14,7 @@ class MI_InputControlField : public UI_Control
 	public:
 		MI_InputControlField(gfxSprite * nspr, short x, short y, std::string name, short width, short indent);
 
-		void Draw();
+		void Cells(std::vector<UI_Cell>& cells) override;
 		MenuCodeEnum SendInput(CPlayerInput * playerInput);
 
 		MenuCodeEnum Modify(bool modify);
@@ -47,6 +47,8 @@ class MI_InputControlContainer : public UI_Control
 
 		void Update();
 		void Draw();
+		void Cells(std::vector<UI_Cell>& cells) override;
+		const std::string* Title() const override;
 
 		MenuCodeEnum SendInput(CPlayerInput * playerInput);
 		MenuCodeEnum Modify(bool modify);

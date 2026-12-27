@@ -21,24 +21,16 @@ public:
     void Update() override;
     void Draw() override;
 
-    void MoveNext();
-    void MovePrev();
+    void Cells(std::vector<UI_Cell>& cells) override;
 
     void SetRandomGameModeSettings();
 
-    MenuCodeEnum MouseClick(short iMouseX, short iMouseY) override;
 
     void Refresh() override;
 
 private:
 
-    void SetupPowerupFields();
-    void AdjustDisplayArrows();
 
-    short iIndex, iOffset;
-    short iTopStop, iBottomStop;
-    short iNumLines;
-    short iWidth;
 
     UI_Menu * mMenu;
 
@@ -48,8 +40,6 @@ private:
     MI_PowerupSlider * miPowerupSlider[NUMFRENZYCARDS];
     MI_Button * miBackButton;
 
-    MI_Image * miUpArrow;
-    MI_Image * miDownArrow;
 };
 
 #endif // UI_FRENZY_MODE_OPTIONS_H

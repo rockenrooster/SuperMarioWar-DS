@@ -117,6 +117,7 @@ struct Sheet {                                         // a picture file and how
     uint32_t toTexelX, toTexelY;                       // texels a pixel, 12.20
     uint32_t paletteStep;                              // bytes from one cell's palette to the next
     const uint8_t* data = nullptr;                     // in memory (map pictures); else in the pack
+    const uint16_t* blocks = nullptr;                  // IMAGE_BLOCKS: which cell is where, frame by frame
 
     void set(const Image& im) {
         image = im;
@@ -139,6 +140,21 @@ Sheet& sheetOf(const Image& im) {
     if (!s) { s = new Sheet; s->set(im); }
     return *s;
 }
+std::vector<Sheet*> nearSheets;                        // the same at half size, for the closer view
+Sheet& nearSheetOf(const Image& im) {
+    if (!(im.flags & plat::IMAGE_NEAR)) return sheetOf(im);
+    if (im.id >= nearSheets.size()) nearSheets.resize(im.id + 1);
+    Sheet*& s = nearSheets[im.id];
+    if (!s) {
+        const uint32_t at = im.offset + ((im.paletteBytes() + im.textureBytes() + 3) & ~3u);
+        Image half;
+        plat::read(at, &half, sizeof half);
+        half.offset = at + sizeof half;
+        s = new Sheet;
+        s->set(half);
+    }
+    return *s;
+}
 bool ready(Sheet& s) {
     if (s.texture.texture >= 0) return true;
     if (s.data) return load(s.texture, s.data);
@@ -147,40 +163,50 @@ bool ready(Sheet& s) {
     return load(s.texture, data.data());
 }
 
-struct Skin { Texture texture; int file = -1; };
+enum SkinSize { SMALL, FULL, HALF };                   // 13 x 13; standing and walking at 32 x 32, for the menus; 16 x 16
+struct Skin { Texture textures[3]; };
+constexpr uint32_t SKIN_PALETTES = 36 * 32, SKIN_BYTES[3] = { 64 * 26 / 2, 64 * 32 / 2, 64 * 32 / 2 };
 std::vector<Skin*> skins;
-Texture* skinTexture(int number) {
+Texture* skinTexture(int number, SkinSize size) {
     if (number < 0) return nullptr;
     if (number >= static_cast<int>(skins.size())) skins.resize(number + 1);
     Skin*& s = skins[number];
     if (!s) {
         s = new Skin;
-        s->texture.paletteBytes = 36 * 32;
-        s->texture.textureBytes = 64 * 26 / 2;
-        s->texture.format = formatOf(3, 2, 3);
+        for (int i = 0; i < 3; ++i) {
+            s->textures[i].paletteBytes = SKIN_PALETTES;
+            s->textures[i].textureBytes = SKIN_BYTES[i];
+            s->textures[i].format = formatOf(3, 2, 3);
+        }
     }
-    if (s->texture.texture < 0) {
-        std::vector<uint8_t> data(36 * 32 + 64 * 26 / 2);
-        plat::read(plat::skinOffset(number), data.data(), data.size());
-        if (!load(s->texture, data.data())) return nullptr;
+    Texture& t = s->textures[size];
+    if (t.texture < 0) {
+        uint32_t at = plat::skinOffset(number) + SKIN_PALETTES;
+        for (int i = 0; i < size; ++i) at += SKIN_BYTES[i];
+        std::vector<uint8_t> data(t.paletteBytes + t.textureBytes);
+        plat::read(plat::skinOffset(number), data.data(), t.paletteBytes);
+        plat::read(at, &data[t.paletteBytes], t.textureBytes);
+        if (!load(t, data.data())) return nullptr;
     }
-    return &s->texture;
+    return &t;
 }
 
 // --- Map pictures
 
-enum Part { BACK, BACK_ANIMATION, FRONT, FRONT_ANIMATION, PLATFORMS, PREVIEW_BACK, PREVIEW_FRONT, THUMB };
+enum Part { BACK, BACK_ANIMATION, FRONT, FRONT_ANIMATION, PLATFORMS, THUMB, NEAR };   // NEAR: the first five again, for the closer view
+static_assert(NEAR + THUMB == MINIMAP);
 
 struct Animation {                                     // 8x8 blocks that change
     std::vector<uint8_t> data;
     int blocks() const { return data.empty() ? 0 : data[0] | data[1] << 8; }
     const uint16_t* block(int i) const { return reinterpret_cast<const uint16_t*>(&data[4 + i * 10]); }
-    const uint8_t* tile(int n) const { return &data[4 + blocks() * 10 + n * 64]; }
+    const uint8_t* tile(int n) const { return &data[4 + ((blocks() * 10 + 3) & ~3) + n * 64]; }
 };
 struct Arena {                                         // the map being played or previewed
     int map = -1;
-    std::vector<uint8_t> front;
-    Sheet frontSheet;
+    bool near = false;                                 // 320 x 240 pixels instead of 256 x 192
+    std::vector<uint8_t> front, rightData;
+    Sheet frontSheet, frontRight;                      // near: 256 and 64 pixels
     int frontTop = 0;
     Animation backMoves, frontMoves;
     int backFrame = 0, frontFrame = 0;
@@ -188,6 +214,7 @@ struct Arena {                                         // the map being played o
     std::vector<Sheet*> platforms;
 } arena;
 int platformMap = -1;                                  // whose platforms are loaded
+bool platformNear;
 
 Image plainImage(int w, int h, int texW, int texH, int rows, int s, int t) {
     Image im{};
@@ -200,11 +227,12 @@ Image plainImage(int w, int h, int texW, int texH, int rows, int s, int t) {
     im.rows = rows;
     return im;
 }
-void loadPlatforms(int map) {
-    if (platformMap == map) return;
+void loadPlatforms(int map, bool near) {
+    if (platformMap == map && platformNear == near) return;
+    platformNear = near;
     for (Sheet* s : arena.platforms) { drop(s->texture); delete s; }
     arena.platforms.clear();
-    arena.platformData = unpack(plat::mapName(map), PLATFORMS);
+    arena.platformData = unpack(plat::mapName(map), near ? NEAR + PLATFORMS : PLATFORMS);
     platformMap = map;
     const uint8_t* p = arena.platformData.data();
     uint32_t n;
@@ -218,16 +246,25 @@ void loadPlatforms(int map) {
         s->data = p + sizeof im;
         arena.platforms.push_back(s);
         p += (sizeof im + im.paletteBytes() + im.textureBytes() + 3) & ~3u;
+        if (im.flags & plat::IMAGE_BLOCKS) {
+            s->blocks = reinterpret_cast<const uint16_t*>(p);
+            p += (im.columns * ((im.w + 79) / 80) * ((im.h + 79) / 80) * 2 + 3) & ~3;
+        }
     }
 }
 
-// Previews and thumbnails: loaded while they are on the screen.
+// Thumbnails: loaded while they are on the screen.
 struct Small { int map = -1, part = 0; Sheet sheet; };
 std::vector<Small*> smalls;
 Sheet* smallPicture(int map, int part) {
     Small* free = nullptr;
     for (Small* s : smalls) {
-        if (s->map == map && s->part == part) return s->sheet.image.format ? &s->sheet : nullptr;
+        if (s->map == map && s->part == part) {
+            if (!s->sheet.image.format) return nullptr;
+            if (s->sheet.texture.texture >= 0) return &s->sheet;
+            free = s;                                  // others needed its memory: load it again
+            break;
+        }
         if (s->sheet.texture.used + 2 < frame && (!free || s->sheet.texture.used < free->sheet.texture.used)) free = s;
     }
     if (!free) smalls.push_back(free = new Small);
@@ -236,8 +273,7 @@ Sheet* smallPicture(int map, int part) {
     free->map = map; free->part = part;
     free->sheet.texture.used = frame;
     if (data.empty()) { free->sheet.image = Image{}; return nullptr; }
-    if (part == THUMB) free->sheet.set(plainImage(160, 120, 64, 48, 48, 3, 3));
-    else free->sheet.set(plainImage(320, 240, 128, 96, 96, 4, 4));
+    free->sheet.set(plainImage(160, 120, 64, 48, 48, 3, 3));
     return load(free->sheet.texture, data.data()) ? &free->sheet : nullptr;
 }
 
@@ -246,16 +282,31 @@ Sheet* smallPicture(int map, int part) {
 int bg, shownBackdrop;                                 // 0 or 1
 const void* backdropKey;                               // what is in the shown one
 int backdropMap = -1;
+bool backdropPlayed;                                   // backdropMap was loaded for a match, not only to look at it
 bool flipWanted, backdropDrawn;
+bool bigShown, bigWanted;                              // the bitmap is 512 x 256, for an arena of 320 x 240 pixels
+int scrollX, scrollY;                                  // DS pixels, big only
 std::vector<uint8_t> newPalette;
 
 uint16_t* bitmap(int which) { return BG_GFX + which * 0x8000; }
 
 void putBackdrop(const uint8_t* data) {                // 256 colours, 256 x 192 pixels
+    if (bigShown) {                                    // its memory is what is shown: black until the flip
+        setBrightness(1, -16);
+        shownBackdrop = 1;
+    }
+    bigWanted = false;
     const int hidden = 1 - shownBackdrop;
     copyOut(data + 512, reinterpret_cast<uint32_t>(bitmap(hidden)), 256 * 192);
     newPalette.assign(data, data + 512);
     flipWanted = true;
+}
+void putBigBackdrop(const uint8_t* data) {             // 320 x 240 pixels
+    setBrightness(1, -16);
+    DC_FlushRange(data + 512, 320 * 240);
+    for (int y = 0; y < 240; ++y) dmaCopyWords(3, data + 512 + y * 320, bitmap(0) + y * 256, 320);
+    newPalette.assign(data, data + 512);
+    bigWanted = flipWanted = true;
 }
 void showImageBackdrop(Sheet& s) {
     if (backdropKey == &s) return;
@@ -269,60 +320,94 @@ void showImageBackdrop(Sheet& s) {
 // be fetched while it runs. The last ones win if the memory is too small.
 bool wantedInMatch(const std::string& path) {
     static const char* const folders[] = { "/awards/", "/blocks/", "/eyecandy/", "/fonts/", "/hazards/", "/modeobjects/", "/powerups/", "/projectiles/",
-                                           "menu_mode_large", "game_countdown", "score_", "menu/dialog", "menu_font_large", "menu_announcement" };
+                                           "menu_mode_large", "game_countdown", "score_", "menu/dialog", "menu_font_large", "menu_announcement", "menu_boxed_numbers" };
     if (path.find("_preview") != path.npos) return false;
     for (const char* f : folders) if (path.find(f) != path.npos) return true;
     return false;
 }
 bool preloadBig;
+bool preloadNear;
 void preload(const std::string& path, const Image& im) {
     if (!im.format || (im.textureBytes() > 12000) != preloadBig || (im.flags & plat::IMAGE_BACKDROP) || !wantedInMatch(path)) return;
-    Sheet& s = sheetOf(im);
+    Sheet& s = preloadNear ? nearSheetOf(im) : sheetOf(im);
     if (textures.used() + s.texture.textureBytes + 80 * 1024 > TEXTURE_MEMORY) { ++stats.leftOut; return; }
     ready(s);
 }
-void showMapBackdrop(int map) {
-    if (backdropMap == map) return;
+void loadFront(int map, bool near);
+void loadForMatch(int map, bool near) {
     const bool was = dark;
     dark = true;
     for (Sheet* s : sheets) if (s) drop(s->texture);
+    for (Sheet* s : nearSheets) if (s) drop(s->texture);
+    // The front layer and some platforms (whole airships) need up to 60 KB in one piece: first of all
+    loadFront(map, near);
+    drop(arena.frontSheet.texture);
+    drop(arena.frontRight.texture);
+    if (!arena.front.empty()) {
+        ready(arena.frontSheet);
+        if (near) ready(arena.frontRight);
+    }
+    loadPlatforms(map, near);
+    for (Sheet* s : arena.platforms) {
+        drop(s->texture);
+        if (textures.used() + s->texture.textureBytes < TEXTURE_MEMORY / 2) ready(*s);
+    }
+    preloadNear = near;
     preloadBig = false;
     plat::eachImage(preload);
     preloadBig = true;                                 // the few big ones, as far as there is room
     plat::eachImage(preload);
     dark = was;
-    putBackdrop(unpack(plat::mapName(map), BACK).data());
+}
+void showMapBackdrop(int map, bool played, bool near) {
+    static bool isNear;
+    if (backdropMap == map && backdropPlayed == played && isNear == near) return;
+    if (played) loadForMatch(map, near);
+    backdropPlayed = played;
+    if (backdropMap == map && isNear == near) return;
+    isNear = near;
+    const std::vector<uint8_t> data = unpack(plat::mapName(map), near ? NEAR + BACK : BACK);
+    if (near) putBigBackdrop(data.data()); else putBackdrop(data.data());
     backdropMap = map;
     backdropKey = nullptr;
-    arena.backMoves.data = unpack(plat::mapName(map), BACK_ANIMATION);
+    arena.backMoves.data = unpack(plat::mapName(map), near ? NEAR + BACK_ANIMATION : BACK_ANIMATION);
     arena.backFrame = 0;
 }
-void loadFront(int map) {
-    if (arena.map == map) return;
+void loadFront(int map, bool near) {
+    if (arena.map == map && arena.near == near) return;
     drop(arena.frontSheet.texture);
-    arena.front = unpack(plat::mapName(map), FRONT);
-    arena.frontMoves.data = unpack(plat::mapName(map), FRONT_ANIMATION);
+    drop(arena.frontRight.texture);
+    arena.front = unpack(plat::mapName(map), near ? NEAR + FRONT : FRONT);
+    arena.frontMoves.data = unpack(plat::mapName(map), near ? NEAR + FRONT_ANIMATION : FRONT_ANIMATION);
     arena.frontFrame = 0;
     arena.map = map;
+    arena.near = near;
     if (arena.front.empty()) return;
     const uint16_t* h = reinterpret_cast<const uint16_t*>(arena.front.data());
     arena.frontTop = h[0];
     unsigned t = 0;
     while (8u << t < h[1]) ++t;
-    // The picture's cell is the used stripe of the arena: 640 x (lines * 2.5)
-    arena.frontSheet.set(plainImage(640, h[1] * 5 / 2, 256, h[1], h[1], 5, t));
+    // The picture's cell is the used stripe of the arena: 640 x (lines * 2.5), or near: 512 + 128 x (lines * 2)
+    arena.frontSheet.set(near ? plainImage(512, h[1] * 2, 256, h[1], h[1], 5, t) : plainImage(640, h[1] * 5 / 2, 256, h[1], h[1], 5, t));
     arena.frontSheet.data = arena.front.data() + 4;
+    if (!near) return;
+    arena.frontRight.set(plainImage(128, h[1] * 2, 64, h[1], h[1], 3, t));
+    // load() wants the palette right before the pixels
+    arena.rightData.assign(arena.front.data() + 4, arena.front.data() + 4 + 512);
+    arena.rightData.insert(arena.rightData.end(), arena.front.data() + 4 + 512 + 256 * h[1], arena.front.data() + 4 + 512 + 320 * h[1]);
+    arena.frontRight.data = arena.rightData.data();
 }
 
 // Copies the blocks of the wanted animation frame, an eighth of them a call.
 int movePart;
-template <class Address> ITCM_CODE void moveBlocks(const Animation& a, int frameNumber, int part, Address address) {
+template <class Address> ITCM_CODE void moveBlocks(const Animation& a, int frameNumber, int part, Address address) {   // address(x, y, words to the next line)
     const int n = a.blocks(), from = n * part / 8, to = n * (part + 1) / 8;
     for (int i = from; i < to; ++i) {
         const uint16_t* b = a.block(i);
         const uint32_t* s = reinterpret_cast<const uint32_t*>(a.tile(b[1 + frameNumber]));
-        uint32_t* d = address(b[0] & 255, b[0] >> 8);
-        for (int y = 0; y < 8; ++y, d += 64, s += 2) { d[0] = s[0]; d[1] = s[1]; }
+        int next = 64;
+        uint32_t* d = address(b[0] & 255, b[0] >> 8, next);
+        for (int y = 0; y < 8; ++y, d += next, s += 2) { d[0] = s[0]; d[1] = s[1]; }
     }
 }
 int animationFrame, frontPart = 8, backPart = 8;
@@ -333,14 +418,24 @@ void animate() {                                       // in the vertical blank
         backPart = frontPart = 0;
     }
     if (backPart < 8 && backdropMap >= 0) {
-        uint16_t* base = bitmap(shownBackdrop);
-        moveBlocks(arena.backMoves, animationFrame, backPart++, [&](int x, int y) { return reinterpret_cast<uint32_t*>(base + y * 8 * 128 + x * 4); });
+        uint16_t* base = bitmap(bigShown ? 0 : shownBackdrop);
+        moveBlocks(arena.backMoves, animationFrame, backPart++, [&](int x, int y, int& next) {
+            if (bigShown) next = 128;
+            return reinterpret_cast<uint32_t*>(base + y * 8 * next * 2 + x * 4);
+        });
     }
     if (frontPart < 8) {
         if (arena.frontMoves.blocks() && arena.frontSheet.texture.texture >= 0 && arena.frontSheet.texture.used + 2 > frame) {
             vramSetBankA(VRAM_A_LCD); vramSetBankB(VRAM_B_LCD); vramSetBankC(VRAM_C_LCD);
             uint8_t* base = reinterpret_cast<uint8_t*>(0x06800000 + arena.frontSheet.texture.texture);
-            moveBlocks(arena.frontMoves, animationFrame, frontPart, [&](int x, int y) { return reinterpret_cast<uint32_t*>(base + (y * 8 - arena.frontTop) * 256 + x * 8); });
+            uint8_t* right = reinterpret_cast<uint8_t*>(0x06800000 + std::max(0, arena.frontRight.texture.texture));
+            const bool both = arena.near && arena.frontRight.texture.texture >= 0;
+            static uint32_t nowhere[2];
+            moveBlocks(arena.frontMoves, animationFrame, frontPart, [&](int x, int y, int& next) {
+                if (x < 32) return reinterpret_cast<uint32_t*>(base + (y * 8 - arena.frontTop) * 256 + x * 8);
+                next = both ? 16 : 0;
+                return both ? reinterpret_cast<uint32_t*>(right + (y * 8 - arena.frontTop) * 64 + (x - 32) * 8) : nowhere;
+            });
             vramSetBankA(VRAM_A_TEXTURE_SLOT0); vramSetBankB(VRAM_B_TEXTURE_SLOT1); vramSetBankC(VRAM_C_TEXTURE_SLOT2);
         }
         ++frontPart;
@@ -487,6 +582,7 @@ void initVideo() {
     startFrame();
 }
 
+int shownMap() { return backdropMap; }
 void waitBlank() {
     const uint32_t before = blanks;
     while (blanks == before) threadWaitForVBlank();
@@ -505,15 +601,30 @@ ITCM_CODE void showSource(const Source& src, const SDL_Rect& from, const SDL_Rec
         if (im.flags & IMAGE_SOLID) { showFill(to, im.solid, alpha); return; }
         Sheet& s = sheetOf(im);
         if (im.flags & IMAGE_BACKDROP) { backdropDrawn = true; showImageBackdrop(s); return; }
-        if (im.format) drawSheet(s, from, to, alpha);
+        const bool near = im.flags & IMAGE_NEAR && (to.w > from.w || to.h > from.h);
+        if (im.format) drawSheet(near ? nearSheetOf(im) : s, from, to, alpha);
         return;
     }
     case Source::Skin: {
-        Texture* t = skinTexture(src.skin);
+        const bool full = to.w > from.w * 3 / 2 && src.frame < 2, half = !full && (to.w > from.w || to.h > from.h);
+        Texture* t = skinTexture(src.skin, full ? FULL : half ? HALF : SMALL);
         if (!t) return;
         attributes(alpha);
         const int state = from.x >> 5, x = from.x & 31;
         use(*t, (src.team * 9 + state) * 32);
+        if (full) {
+            int u0 = src.frame * 32 * 16 + x * 16, u1 = u0 + from.w * 16;
+            if (src.flip) std::swap(u0, u1);
+            quad(to.x, to.y, to.x + to.w, to.y + to.h, u0, from.y * 16, u1, (from.y + from.h) * 16);
+            return;
+        }
+        if (half) {
+            const int u = (src.frame & 3) * 16 * 16, v = (src.frame >> 2) * 16 * 16;
+            int u0 = x * 8, u1 = (x + from.w) * 8;
+            if (src.flip) { u0 = 16 * 16 - 1 - u0; u1 = 16 * 16 - 1 - u1; }
+            quad(to.x, to.y, to.x + to.w, to.y + to.h, u + u0, v + from.y * 8, u + u1, v + (from.y + from.h) * 8);
+            return;
+        }
         // 32 pixels are 13 texels: 6.5 sixteenths a pixel
         const int u = (src.frame & 3) * 13 * 16, v = (src.frame >> 2) * 13 * 16;
         int u0 = x * 13 / 2, u1 = (x + from.w) * 13 / 2;
@@ -523,11 +634,35 @@ ITCM_CODE void showSource(const Source& src, const SDL_Rect& from, const SDL_Rec
     }
     case Source::MapBack:
         backdropDrawn = true;
-        showMapBackdrop(src.map);
+        showMapBackdrop(src.map, true, to.w > from.w);
+        scrollX = (2 - to.x * 2) / 5;                  // the place of its corner, in DS pixels
+        scrollY = (2 - to.y * 2) / 5;
+        return;
+    case Source::MapPreviewBack:                       // the menus show the arena itself, the whole screen
+        backdropDrawn = true;
+        showMapBackdrop(src.map, false, false);
+        return;
+    case Source::MapPreviewFront:
+        loadFront(src.map, false);
+        if (!arena.front.empty()) drawSheet(arena.frontSheet, { 0, 0, 640, arena.frontSheet.image.h }, { 0, arena.frontTop * 5 / 2, 640, arena.frontSheet.image.h }, alpha);
         return;
     case Source::MapFront: {
-        loadFront(src.map);
+        const bool near = to.w > from.w;
+        loadFront(src.map, near);
         if (arena.front.empty()) return;
+        if (near) {                                    // two textures; the view is 5:4
+            const int y0 = std::max(from.y, arena.frontTop * 2), y1 = std::min(from.y + from.h, arena.frontTop * 2 + arena.frontSheet.image.h);
+            const auto side = [&](Sheet& s, int left, int width) {
+                const int x0 = std::max(from.x, left), x1 = std::min(from.x + from.w, left + width);
+                if (x0 >= x1 || y0 >= y1) return;
+                const int x = to.x + (x0 - from.x) * 5 / 4, y = to.y + (y0 - from.y) * 5 / 4;
+                drawSheet(s, { x0 - left, y0 - arena.frontTop * 2, x1 - x0, y1 - y0 },
+                          { x, y, to.x + (x1 - from.x) * 5 / 4 - x, to.y + (y1 - from.y) * 5 / 4 - y }, alpha);
+            };
+            side(arena.frontSheet, 0, 512);
+            side(arena.frontRight, 512, 128);
+            return;
+        }
         const int top = arena.frontTop * 5 / 2, height = arena.frontSheet.image.h;
         SDL_Rect f = from, t = to;                     // the part of the used stripe
         if (f.y < top) { t.y += top - f.y; f.h -= top - f.y; f.y = top; }
@@ -539,17 +674,32 @@ ITCM_CODE void showSource(const Source& src, const SDL_Rect& from, const SDL_Rec
         return;
     }
     case Source::Platform: {
-        loadPlatforms(src.map);
+        loadPlatforms(src.map, !src.half && to.w > from.w);
         if (src.platform >= static_cast<int>(arena.platforms.size())) return;
         Sheet& s = *arena.platforms[src.platform];
         SDL_Rect f = from;
         if (src.half) { f.x *= 2; f.y *= 2; f.w *= 2; f.h *= 2; }
-        drawSheet(s, f, to, alpha, s.image.columns > 1 ? mapFrame : 0);
+        const int frameNumber = s.image.columns > 1 ? mapFrame : 0;
+        if (s.blocks) {
+            // `f` is all of the platform, but for what lies outside of the screen anyway
+            const int cols = (s.image.w + 79) / 80, lines = (s.image.h + 79) / 80;
+            const uint16_t* block = s.blocks + frameNumber * cols * lines;
+            const int across = std::max(1, static_cast<int>(f.w)), left = to.x - f.x * to.w / across, top = to.y - f.y * to.w / across;
+            const auto place = [&](int v) { return v * to.w / across; };
+            for (int y = 0; y < lines; ++y)
+                for (int x = 0; x < cols; ++x, ++block) {
+                    if (*block == 65535) continue;
+                    const SDL_Rect r{ left + place(x * 80), top + place(y * 80), place(80), place(80) };
+                    if (r.x >= SCREEN_W || r.y >= SCREEN_H || r.x + r.w <= 0 || r.y + r.h <= 0) continue;
+                    drawSheet(s, { 0, 0, 80, 80 }, r, alpha, *block);
+                }
+            return;
+        }
+        drawSheet(s, f, to, alpha, frameNumber);
         return;
     }
-    case Source::MapPreviewBack: case Source::MapPreviewFront: case Source::MapThumb: {
-        const int part = src.kind == Source::MapPreviewBack ? PREVIEW_BACK : src.kind == Source::MapPreviewFront ? PREVIEW_FRONT : THUMB;
-        if (Sheet* s = smallPicture(src.map, part)) drawSheet(*s, from, to, alpha);
+    case Source::MapThumb: {
+        if (Sheet* s = smallPicture(src.map, THUMB)) drawSheet(*s, from, to, alpha);
         return;
     }
     default: return;
@@ -579,10 +729,22 @@ void showFrame() {
     if (!skipDrawing) {
         if (flipWanted) {
             flipWanted = false;
-            shownBackdrop = 1 - shownBackdrop;
-            bgSetMapBase(bg, shownBackdrop * 4);
+            if (bigWanted != bigShown) {
+                bigShown = bigWanted;
+                bg = bgInit(3, BgType_Bmp8, bigShown ? BgSize_B8_512x256 : BgSize_B8_256x256, 0, 0);
+                bgSetPriority(bg, 3);
+            }
+            if (!bigShown) {
+                shownBackdrop = 1 - shownBackdrop;
+                bgSetMapBase(bg, shownBackdrop * 4);
+            }
+            bgSetScroll(bg, 0, 0);
+            bgUpdate();
+            setBrightness(1, 0);
+            DC_FlushRange(newPalette.data(), 512);
             dmaCopyWords(3, newPalette.data(), BG_PALETTE, 512);
         }
+        if (bigShown) { bgSetScroll(bg, scrollX, scrollY); bgUpdate(); }
         if (backdropDrawn) bgShow(bg); else bgHide(bg);
         backdropDrawn = false;
         animate();

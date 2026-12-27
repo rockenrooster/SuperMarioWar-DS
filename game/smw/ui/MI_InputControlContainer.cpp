@@ -67,7 +67,7 @@ MenuCodeEnum MI_InputControlField::SendInput(CPlayerInput *)
 {
     Uint16 iButtons = 0;
     for (int iConsole = 0; iConsole < plat::consoles; iConsole++)
-        iButtons |= plat::pads[iConsole];
+        iButtons |= plat::isTap(plat::pads[iConsole]) ? 0 : plat::pads[iConsole];
 
     if (fWaitForRelease) {
         fWaitForRelease = iButtons != 0;
@@ -94,34 +94,27 @@ MenuCodeEnum MI_InputControlField::SendInput(CPlayerInput *)
 
 static std::string ButtonNames(SDL_Keycode keys)
 {
-    static const char * const names[] = { "A", "B", "Select", "Start", "Right", "Left", "Up", "Down", "R", "L", "X", "Y", "Touch Left", "Touch Right" };
+    static const char * const names[] = { "A", "B", "Select", "Start", "Right", "Left", "Up", "Down", "R", "L", "X", "Y" };
 
     std::string text;
-    for (int iButton = 0; iButton < 13; iButton++) {
+    for (int iButton = 0; iButton < 12; iButton++) {
         if (keys & (1 << iButton)) {
             if (!text.empty())
                 text += " or ";
             text += names[iButton];
         }
     }
-    return text.empty() ? "Unassigned" : text;
+    return text.empty() ? "None" : text;
 }
 
-void MI_InputControlField::Draw()
+void MI_InputControlField::Cells(std::vector<UI_Cell>& cells)
 {
-    if (!m_visible)
-        return;
-
-    spr->draw(m_pos.x, m_pos.y, {0, (fSelected ? 32 : 0), iIndent - 16, 32});
-    spr->draw(m_pos.x + iIndent - 16, m_pos.y, {0, (fSelected ? 96 : 64), 32, 32});
-    spr->draw(m_pos.x + iIndent + 16, m_pos.y, {528 - iWidth + iIndent, (fSelected ? 32 : 0), iWidth - iIndent - 16, 32});
-
-    rm->menu_font_large.drawChopRight(m_pos.x + 16, m_pos.y + 5, iIndent - 8, szName.c_str());
-
-    const std::string value = fModifying ? "(Press Button)" : ButtonNames(pControl->keys[iKeyIndex]);
-    rm->menu_font_large.drawChopRight(m_pos.x + iIndent + 8, m_pos.y + 5, iWidth - iIndent - 16, value);
+    UI_Cell cell;
+    cell.kind = UI_Cell::Choice;
+    cell.label = szName;
+    cell.value = fModifying ? "Press a button" : ButtonNames(pControl->keys[iKeyIndex]);
+    cells.push_back(std::move(cell));
 }
-
 
 /**************************************
  * MI_InputControlContainer Class
@@ -131,6 +124,7 @@ void MI_InputControlField::Draw()
 MI_InputControlContainer::MI_InputControlContainer(gfxSprite * spr_button, short x, short y, short playerID) :
     UI_Control(x, y)
 {
+    ShowOnTop();
     iPlayerID = playerID;
     iSelectedInputType = 0;
 
@@ -139,7 +133,7 @@ MI_InputControlContainer::MI_InputControlContainer(gfxSprite * spr_button, short
     miImage[0] = new MI_Image(spr_button, 0, 0, 0, 0, 320, 32, 1, 1, 0);
     miImage[1] = new MI_Image(spr_button, 320, 0, 192, 0, 320, 32, 1, 1, 0);
 
-    miInputTypeButton = new MI_Button(spr_button, x + 336, y + 84, "Game", 100, TextAlign::CENTER);
+    miInputTypeButton = new MI_Button(spr_button, x + 336, y + 84, "Now: In a match", 100, TextAlign::CENTER);
     miInputTypeButton->SetCode(MENU_CODE_INPUT_TYPE_CHANGED);
 
 
@@ -199,10 +193,17 @@ void MI_InputControlContainer::Update()
 
 void MI_InputControlContainer::Draw()
 {
-    if (!m_visible)
-        return;
-
     mInputMenu->Draw();
+}
+
+void MI_InputControlContainer::Cells(std::vector<UI_Cell>& cells)
+{
+    mInputMenu->Cells(cells);
+}
+
+const std::string* MI_InputControlContainer::Title() const
+{
+    return &miText->Text();
 }
 
 MenuCodeEnum MI_InputControlContainer::SendInput(CPlayerInput * playerInput)
@@ -215,10 +216,10 @@ MenuCodeEnum MI_InputControlContainer::SendInput(CPlayerInput * playerInput)
     } else if (MENU_CODE_INPUT_TYPE_CHANGED == ret) {
         if (0 == iSelectedInputType) {
             iSelectedInputType = 1;
-            miInputTypeButton->SetName("Menu");
+            miInputTypeButton->SetName("Now: In the menus");
         } else {
             iSelectedInputType = 0;
-            miInputTypeButton->SetName("Game");
+            miInputTypeButton->SetName("Now: In a match");
         }
 
         SetVisibleInputFields();
@@ -247,7 +248,7 @@ void MI_InputControlContainer::SetPlayer(short playerID)
 {
     iPlayerID = playerID;
 
-    static const char * const titles[3] = { "One Player on This DS", "Two on This DS: Left Side", "Two on This DS: Right Side" };
+    static const char * const titles[3] = { "One Player", "Left Side", "Right Side" };
     miText->SetText(titles[iPlayerID]);
 
     CInputPlayerControl& controls = game_values.inputConfiguration[iPlayerID == 2][iPlayerID != 0];

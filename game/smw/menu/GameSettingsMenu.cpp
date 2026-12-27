@@ -68,18 +68,18 @@ UI_GameSettingsMenu::UI_GameSettingsMenu()
         miGoalField[iGameMode]->setCurrentValue(gamemodes[iGameMode]->goal);
     }
 
-    miModeSettingsButton = new MI_Button(&rm->spr_selectfield, 430, 125, "Settings", 140);
+    miModeSettingsButton = new MI_Button(&rm->spr_selectfield, 430, 125, "Options", 140);
     miModeSettingsButton->SetCode(MENU_CODE_TO_MODE_SETTINGS_MENU);
 
     miMapField = new MI_MapField(&rm->spr_selectfield, 70, 165, "Map", 500, 120, true);
 
     miMapFiltersButton = new MI_Button(&rm->spr_selectfield, 430, 205, "Filters", 140);
+    miMapFiltersButton->JoinLine();
     miMapFiltersButton->SetCode(MENU_CODE_TO_MAP_FILTERS);
 
-    miMapFiltersOnImage = new MI_Image(&rm->menu_map_filter, 530, 213, 0, 48, 16, 16, 1, 1, 0);
-    miMapFiltersOnImage->setVisible(false);
 
-    miMapThumbnailsButton = new MI_Button(&rm->spr_selectfield, 430, 245, "Thumbs", 140);
+    miMapThumbnailsButton = new MI_Button(&rm->spr_selectfield, 430, 245, "Pictures", 140);
+    miMapThumbnailsButton->JoinLine();
     miMapThumbnailsButton->SetCode(MENU_CODE_TO_MAP_BROWSER_THUMBNAILS);
 
     miMapFilterScroll = new MI_MapFilterScroll(&rm->menu_plain_field, 120, 72, 400, 9);
@@ -129,8 +129,8 @@ UI_GameSettingsMenu::UI_GameSettingsMenu()
 
     AddControl(miGoalField[GAMEMODE_LAST - 1], miGoalField[GAMEMODE_LAST - 2], miMapField, miGoalField[GAMEMODE_LAST - 2], miModeSettingsButton);
 
-    AddControl(miModeSettingsButton, miModeField, miMapField, miGoalField[GAMEMODE_LAST - 1], NULL);
     AddControl(miMapField, miGoalField[GAMEMODE_LAST - 1], miMapFiltersButton, NULL, NULL);
+    AddControl(miModeSettingsButton, miModeField, miMapField, miGoalField[GAMEMODE_LAST - 1], NULL);
     AddControl(miMapFiltersButton, miMapField, miMapThumbnailsButton, NULL, NULL);
     AddControl(miMapThumbnailsButton, miMapFiltersButton, miSettingsStartButton, NULL, NULL);
 
@@ -144,7 +144,6 @@ UI_GameSettingsMenu::UI_GameSettingsMenu()
     AddNonControl(miGameSettingsExitDialogExitText);
     AddNonControl(miGameSettingsExitDialogTournamentText);
 
-    AddNonControl(miMapFiltersOnImage);
 
     AddControl(miGameSettingsExitDialogYesButton, NULL, NULL, NULL, miGameSettingsExitDialogNoButton);
     AddControl(miGameSettingsExitDialogNoButton, NULL, NULL, miGameSettingsExitDialogYesButton, NULL);
@@ -184,14 +183,12 @@ void UI_GameSettingsMenu::CloseMapFilters()
 
     RestoreCurrent();
 
-    miMapFiltersOnImage->setVisible(game_values.fFiltersOn);
+    miMapFiltersButton->SetName(game_values.fFiltersOn ? "Filters: On" : "Filters");
 }
 
 void UI_GameSettingsMenu::OpenExitDialog()
 {
-    miGameSettingsExitDialogImage->setVisible(true);
-    miGameSettingsExitDialogTournamentText->setVisible(true);
-    miGameSettingsExitDialogExitText->setVisible(true);
+    BeginDialog("Leave the Tournament?", miGameSettingsExitDialogYesButton, miGameSettingsExitDialogNoButton);
     miGameSettingsExitDialogYesButton->setVisible(true);
     miGameSettingsExitDialogNoButton->setVisible(true);
 
@@ -204,9 +201,7 @@ void UI_GameSettingsMenu::OpenExitDialog()
 
 void UI_GameSettingsMenu::CloseExitDialog()
 {
-    miGameSettingsExitDialogImage->setVisible(false);
-    miGameSettingsExitDialogTournamentText->setVisible(false);
-    miGameSettingsExitDialogExitText->setVisible(false);
+    EndDialog();
     miGameSettingsExitDialogYesButton->setVisible(false);
     miGameSettingsExitDialogNoButton->setVisible(false);
 

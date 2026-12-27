@@ -1,5 +1,7 @@
 #include "MiniBoss.h"
 
+#include "plat/Draw.hpp"
+
 #include "GameValues.h"
 #include "ObjectContainer.h"
 #include "player.h"
@@ -92,17 +94,18 @@ void CGM_Boss_MiniGame::draw_foreground()
 {
     if (gameover) {
         if (winningteam == -1) {
-            rm->game_font_large.drawCentered(App::screenWidth/2, 96, "You Failed To Defeat");
+            const plat::NoView screen;
+            rm->game_font_small.drawCentered(App::screenWidth/2, 300, "You Failed To Defeat");
 
             switch (iBossType) {
                 case Boss::Hammer:
-                    rm->game_font_large.drawCentered(App::screenWidth/2, 118, "The Mighty Sledge Brother");
+                    rm->game_font_small.drawCentered(App::screenWidth/2, 340, "The Mighty Sledge Brother");
                     break;
                 case Boss::Bomb:
-                    rm->game_font_large.drawCentered(App::screenWidth/2, 118, "The Mighty Bomb Brother");
+                    rm->game_font_small.drawCentered(App::screenWidth/2, 340, "The Mighty Bomb Brother");
                     break;
                 case Boss::Fire:
-                    rm->game_font_large.drawCentered(App::screenWidth/2, 118, "The Mighty Flame Brother");
+                    rm->game_font_small.drawCentered(App::screenWidth/2, 340, "The Mighty Flame Brother");
                     break;
             }
         }

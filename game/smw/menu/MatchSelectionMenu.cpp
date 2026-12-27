@@ -1,4 +1,5 @@
 #include "MatchSelectionMenu.h"
+#include "MapTitles.h"
 
 #include "FileList.h"
 #include "GameValues.h"
@@ -48,7 +49,7 @@ UI_MatchSelectionMenu::UI_MatchSelectionMenu()
 
     miTourField = new MI_SelectField<short>(&rm->spr_selectfield, 130, 380, "Tour", 380, 100);
     for (size_t iTour = 0; iTour < tourlist->count(); iTour++) {
-        std::string szTemp = GetNameFromFileName(tourlist->at(iTour).string(), true);
+        std::string szTemp = mapTitle(GetNameFromFileName(tourlist->at(iTour).string(), true));
         // strcat(szTemp, " Tour");
         miTourField->add(std::move(szTemp), iTour);
     }
@@ -58,7 +59,7 @@ UI_MatchSelectionMenu::UI_MatchSelectionMenu()
 
     miWorldField = new MI_SelectField<short>(&rm->spr_selectfield, 130, 380, "World", 380, 100);
     for (size_t iWorld = 0; iWorld < worldlist->count(); iWorld++) {
-        std::string szTemp = GetNameFromFileName(worldlist->at(iWorld).string(), true);
+        std::string szTemp = mapTitle(GetNameFromFileName(worldlist->at(iWorld).string(), true));
         miWorldField->add(std::move(szTemp), iWorld);
     }
     miWorldField->setOutputPtr(&game_values.worldindex);
@@ -78,9 +79,10 @@ UI_MatchSelectionMenu::UI_MatchSelectionMenu()
 
     miMatchSelectionMenuLeftHeaderBar = new MI_Image(&rm->menu_plain_field, 0, 0, 0, 0, 320, 32, 1, 1, 0);
     miMatchSelectionMenuRightHeaderBar = new MI_Image(&rm->menu_plain_field, 320, 0, 192, 0, 320, 32, 1, 1, 0);
-    miMatchSelectionMenuHeaderText = new MI_HeaderText("Match Type Menu", 320, 5);
+    miMatchSelectionMenuHeaderText = new MI_HeaderText("Choose a Match", 320, 5);
 
-    miMatchSelectionDisplayImage = new MI_Image(&rm->menu_match_select, 160, 80, 0, 0, 320, 240, 1, 1, 0);
+    miMatchSelectionDisplayImage = new MI_Image(&rm->menu_match_select[0], 0, 0, 0, 0, 640, 480, 1, 1, 0);
+    miMatchSelectionDisplayImage->ShowOnTop(true);
     miWorldPreviewDisplay = new MI_WorldPreviewDisplay(160, 80, 20, 15);
     miWorldPreviewDisplay->setVisible(false);
 
@@ -112,10 +114,9 @@ void UI_MatchSelectionMenu::SelectionChanged()
     // miMatchSelectionDisplayImage->Show(game_values.matchtype != MatchType::World);
     miWorldPreviewDisplay->setVisible(game_values.matchtype == MatchType::World);
 
-    if (game_values.matchtype == MatchType::World)
-        miMatchSelectionDisplayImage->SetImage(320, 0, 320, 240);
-    else
-        miMatchSelectionDisplayImage->SetImage(0, 240 * static_cast<int>(game_values.matchtype), 320, 240);
+    miMatchSelectionDisplayImage->setVisible(game_values.matchtype != MatchType::World);
+    if (game_values.matchtype <= MatchType::MiniGame)
+        miMatchSelectionDisplayImage->SetImageSource(&rm->menu_match_select[static_cast<int>(game_values.matchtype)]);
 }
 
 void UI_MatchSelectionMenu::WorldMapChanged()
@@ -135,7 +136,7 @@ void UI_MatchSelectionMenu::ActivateMinigameField()
 
     miMatchSelectionDisplayImage->setVisible(true);
     miWorldPreviewDisplay->setVisible(false);
-    miMatchSelectionDisplayImage->SetImage(0, 240 * static_cast<int>(game_values.matchtype), 320, 240);
+    miMatchSelectionDisplayImage->SetImageSource(&rm->menu_match_select[static_cast<int>(MatchType::MiniGame)]);
 }
 
 Minigame UI_MatchSelectionMenu::GetMinigame() const

@@ -19,6 +19,9 @@ public:
     MenuCodeEnum Modify(bool fModify) override;
     void Update() override;
     void Draw() override;
+    void Cells(std::vector<UI_Cell>& cells) override;
+    MenuCodeEnum Press(short part) override;
+    const std::string* Title() const override;
 
     void Refresh(short iTourStop);
 

@@ -53,6 +53,7 @@ void UI_WorldMenu::OpenStageStart()
 {
     miWorldStop->Refresh(game_values.tourstopcurrent);
     miWorldStop->setVisible(true);
+    miWorld->setVisible(false);  //the stage has both screens
 
     RememberCurrent();
 
@@ -65,6 +66,7 @@ void UI_WorldMenu::OpenStageStart()
 void UI_WorldMenu::CloseStageStart()
 {
     miWorldStop->setVisible(false);
+    miWorld->setVisible(true);
 
     setInitialFocus(miWorld);
     SetCancelCode(MENU_CODE_BACK_TEAM_SELECT_MENU);
@@ -74,8 +76,7 @@ void UI_WorldMenu::CloseStageStart()
 
 void UI_WorldMenu::OpenExitDialog()
 {
-    miWorldExitDialogImage->setVisible(true);
-    miWorldExitDialogExitTourText->setVisible(true);
+    BeginDialog("Leave the World?", miWorldExitDialogYesButton, miWorldExitDialogNoButton);
     miWorldExitDialogYesButton->setVisible(true);
     miWorldExitDialogNoButton->setVisible(true);
 
@@ -88,8 +89,7 @@ void UI_WorldMenu::OpenExitDialog()
 
 void UI_WorldMenu::CloseExitDialog()
 {
-    miWorldExitDialogImage->setVisible(false);
-    miWorldExitDialogExitTourText->setVisible(false);
+    EndDialog();
     miWorldExitDialogYesButton->setVisible(false);
     miWorldExitDialogNoButton->setVisible(false);
 

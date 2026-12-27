@@ -27,6 +27,7 @@ MI_TournamentScoreboard::MI_TournamentScoreboard(gfxSprite* spr_background, shor
     : UI_Control(x, y)
     , sprBackground(spr_background)
 {
+    ShowOnTop();
 
     for (short iTeam = 0; iTeam < 4; iTeam++) {
         tourScores[iTeam] = nullptr;
@@ -202,10 +203,43 @@ void MI_TournamentScoreboard::Update()
     }
 }
 
+const std::string* MI_TournamentScoreboard::Title() const
+{
+    static std::string title;
+    title = "Scoreboard";
+    if (iTournamentWinner == -2)
+        title = "Tied Game!";
+    else if (iTournamentWinner >= 0)
+        title = (iTeamCounts[iTournamentWinner] == 1 ? "Player " + std::to_string(iTeamIDs[iTournamentWinner][0] + 1) : "Team " + std::to_string(iTournamentWinner + 1)) + " Wins!";
+    return &title;
+}
+
+//DS port: the points in readable size
+void MI_TournamentScoreboard::Cells(std::vector<UI_Cell>& cells)
+{
+    const bool fWins = game_values.matchtype == MatchType::Tournament;
+    for (short iPlace = 0; iPlace < 4; iPlace++) {
+        for (short iTeam = 0; iTeam < iNumTeams; iTeam++) {
+            //In a tour and a world "wins" is the place
+            if (fWins ? iTeam != iPlace : game_values.tournament_scores[iTeam].wins != iPlace)
+                continue;
+            UI_Cell cell;
+            cell.kind = UI_Cell::Info;
+            cell.icon = ICON_NUMBER + game_values.colorids[iTeamIDs[iTeam][0]] * 4 + iTeamIDs[iTeam][0];
+            cell.on = iTeam == iGameWinner;
+            cell.label = iTeamCounts[iTeam] == 1 ? "Player " + std::to_string(iTeamIDs[iTeam][0] + 1) : "Team " + std::to_string(iTeam + 1);
+            cell.value = std::to_string(fWins ? game_values.tournament_scores[iTeam].wins : game_values.tournament_scores[iTeam].total) + (fWins ? " won" : " points");
+            cells.push_back(std::move(cell));
+        }
+    }
+}
+
 void MI_TournamentScoreboard::Draw()
 {
     if (!m_visible)
         return;
+
+    rm->menu_font_large.drawCentered(320, 30, *Title());
 
     for (int iTeam = 0; iTeam < iNumTeams; iTeam++) {
         miTeamImages[iTeam]->Draw();

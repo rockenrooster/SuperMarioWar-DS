@@ -1,5 +1,10 @@
 #include "GSGameplay.h"
 
+#include "gamemodes/BonusHouse.h"
+#include "Camera.h"
+#include "plat/Draw.hpp"
+#include "ui/Cells.h"
+
 #include "eyecandy.h"
 #include "FileList.h"
 #include "GameMode.h"
@@ -946,140 +951,11 @@ void GameplayState::drawScoreboard(short iScoreTextOffset[4])
                 sprintf(gameovertext, "Tie Game");
             }
 
-            rm->game_font_large.drawCentered(App::screenWidth/2, 90, gameovertext);
+            plat::drawFill({0, 185, 640, 100}, 0, 130);
+            rm->game_font_large.drawCentered(App::screenWidth/2, 200, gameovertext);
 
         }
-
-        //in game scoreboards
-        for (i = 0; i < score_cnt; i++) {
-            if (game_values.gamemode->gamemode == game_mode_health || game_values.gamemode->gamemode == game_mode_collection || game_values.gamemode->gamemode == game_mode_boxes_minigame)
-                rm->spr_shade[game_values.teamcounts[i] - 1].draw(score[i]->x, score[i]->y);
-            else
-                rm->spr_shade[game_values.teamcounts[i] - 1].draw(score[i]->x, score[i]->y, {0, 0, 256, 41});
-
-            for (short k = 0; k < game_values.teamcounts[i]; k++) {
-                short globalID = game_values.teamids[i][k];
-
-                //If player is respawning, draw an animated egg counter
-                if (respawnCount[globalID] > 0 && !game_values.gamemode->gameover) {
-                    if (++respawnanimationtimer[globalID] > 8) {
-                        respawnanimationtimer[globalID] = 0;
-                        respawnanimationframe[globalID] += 32;
-
-                        if (respawnanimationframe[globalID] > 32)
-                            respawnanimationframe[globalID] = 0;
-                    }
-
-                    short scorex = score[i]->x + scoreoffsets[k];
-                    short scorey = score[i]->y + 2;
-                    rm->spr_egg.draw(scorex, scorey, {respawnanimationframe[globalID], game_values.colorids[globalID] << 5, 32, 32});
-                    rm->spr_eggnumbers.draw(scorex, scorey, {((respawnCount[globalID] - 1) >> 1) << 5, game_values.colorids[globalID] << 5, 32, 32});
-                } else { //otherwise draw the player's skin in the scoreboard
-                    short iScoreboardSprite;
-                    if (game_values.gamemode->gameover) {
-                        if (g_iWinningPlayer != i)
-                            iScoreboardSprite = PGFX_DEADFLYING;
-                        else
-                            iScoreboardSprite = PGFX_JUMPING_R;
-                    } else {
-                        iScoreboardSprite = PGFX_STANDING_R;
-                    }
-
-                    //Search for player state to display
-                    CPlayer * player = GetPlayerFromGlobalID(globalID);
-
-                    if (player && !game_values.gamemode->gameover) {
-                        short iScoreOffsetX = score[i]->x + scoreoffsets[k];
-                        short iScoreOffsetY = score[i]->y + 2;
-
-                        if (player->ownerPlayerID > -1)
-                            rm->spr_ownedtags.draw(iScoreOffsetX - 8, iScoreOffsetY - 8, {player->ownerColorOffsetX, 0, 48, 48});
-
-                        player->GetScoreboardSprite()->at(iScoreboardSprite).draw(iScoreOffsetX, iScoreOffsetY, {player->iSrcOffsetX, 0, 32, 32});
-
-                        //Display jail if player is jailed
-                        if (player->jail.isActive())
-                            rm->spr_jail.draw(iScoreOffsetX - 6, iScoreOffsetY - 6, {(player->jail.getColor() + 1) * 44, 0, 44, 44});
-
-                        //Display current powerup if player is using one
-                        if (player->powerup > 0)
-                            rm->spr_storedpowerupsmall.draw(iScoreOffsetX, iScoreOffsetY + 16, {g_iPowerupToIcon[player->powerup - 1], 0, 16, 16});
-
-                        //Display tanooki powerup if player has it
-                        if (player->tanookisuit.isOn())
-                            rm->spr_storedpowerupsmall.draw(iScoreOffsetX + 16, iScoreOffsetY + 16, {App::screenWidth/2, 0, 16, 16});
-                    } else {
-                        rm->spr_player[globalID][iScoreboardSprite].draw(score[i]->x + scoreoffsets[k], score[i]->y + 2, {0, 0, 32, 32});
-                    }
-
-                    //give crown to player(s) with most kills
-                    if (g_iWinningPlayer == i)
-                        rm->spr_crown.draw(score[i]->x + scoreoffsets[k] + 12, score[i]->y - 4);
-                }
-
-                short storedpowerupid = game_values.gamepowerups[globalID];
-
-                //Draw stored powerup
-                if (storedpowerupid != -1) {
-                    if (!game_values.flags.swapplayers) {
-                        rm->spr_storedpowerupsmall.draw(score[i]->x + scorepowerupoffsets[game_values.teamcounts[i] - 1][k], score[i]->y + 25, {storedpowerupid * 16, 0, 16, 16});
-                    }
-                }
-            }
-
-            //Draw hearts for health mode
-            if (game_values.gamemode->gamemode == game_mode_health) {
-                short iLife = score[i]->subscore[0];
-                short iMax = score[i]->subscore[1];
-                short iHeartX = score[i]->x + scorepowerupoffsets[game_values.teamcounts[i] - 1][0] - 32;
-
-                for (short iHeart = 0; iHeart < iLife; iHeart++) {
-                    if (iHeart == iMax - 1 && iHeart % 2 == 0)
-                        rm->spr_scorehearts.draw(iHeartX + iHeart * 8, score[i]->y + 43, {32, 0, 8, 16});
-                    else
-                        rm->spr_scorehearts.draw(iHeartX + iHeart * 8, score[i]->y + 43, {(iHeart % 2) ? 8 : 0, 0, 8, 16});
-                }
-
-                for (short iHeart = iLife; iHeart < iMax; iHeart++) {
-                    if (iHeart == iMax - 1 && iHeart % 2 == 0)
-                        rm->spr_scorehearts.draw(iHeartX + iHeart * 8, score[i]->y + 43, {40, 0, 8, 16});
-                    else
-                        rm->spr_scorehearts.draw(iHeartX + iHeart * 8, score[i]->y + 43, {(iHeart % 2) ? 24 : 16, 0, 8, 16});
-                }
-            } else if (game_values.gamemode->gamemode == game_mode_collection) { //Draw cards for collection mode
-                //Flash collected cards if 3 have been collected
-                if (score[i]->subscore[0] < 3 || score[i]->subscore[2] % 20 < 10) {
-                    short iNumCards = score[i]->subscore[0];
-                    short iCardValues = score[i]->subscore[1];
-                    short iCardX = score[i]->x + scorepowerupoffsets[game_values.teamcounts[i] - 1][0] - 20;
-
-                    for (short iCard = 0; iCard < iNumCards; iCard++) {
-                        rm->spr_scorecards.draw(iCardX + iCard * 20, score[i]->y + 43, {(iCardValues & 3) << 4, 0, 16, 16});
-                        iCardValues >>= 2;
-                    }
-                }
-            } else if (game_values.gamemode->gamemode == game_mode_boxes_minigame) { //Draw coins for boxes minigame
-                //Flash collected cards if 3 have been collected
-                short iNumCoins = score[i]->subscore[0];
-                short iCoinX = score[i]->x + scorepowerupoffsets[game_values.teamcounts[i] - 1][0] - 32;
-
-                short iCoin = 0;
-                for (; iCoin < iNumCoins; iCoin++) {
-                    rm->spr_scorecoins.draw(iCoinX + iCoin * 16, score[i]->y + 43, {0, 0, 16, 16});
-                }
-
-                for (short iEmptyCoin = iCoin; iEmptyCoin < 5; iEmptyCoin++) {
-                    rm->spr_scorecoins.draw(iCoinX + iEmptyCoin * 16, score[i]->y + 43, {16, 0, 16, 16});
-                }
-            }
-
-            short iScoreX = score[i]->x + iScoreTextOffset[i];
-            short iScoreY = score[i]->y + 4;
-
-            rm->spr_scoretext.draw(iScoreX, iScoreY, {score[i]->iDigitLeft, (score[i]->iDigitLeft == 0 ? 16 : 0), 16, 16});
-            rm->spr_scoretext.draw(iScoreX + 18, iScoreY, {score[i]->iDigitMiddle, (score[i]->iDigitLeft == 0 && score[i]->iDigitMiddle == 0 ? 16 : 0), 16, 16});
-            rm->spr_scoretext.draw(iScoreX + 36, iScoreY, {score[i]->iDigitRight, 0, 16, 16});
-        }
+        //DS port: the scores are on the lower screen (src/ds/Lower.cpp)
     }
 }
 
@@ -1121,21 +997,22 @@ void GameplayState::drawScreenFade()
 void GameplayState::drawScreenShakeBackground()
 {
     //Draw black "behind" the game if we are shaking/moving the screen
-    if (y_shake > 0) {
-        SDL_Rect rect = {0, 0, App::screenWidth, y_shake};
-        SDL_FillRect(screen, &rect, 0x0);       //fill empty area with black
-    } else if (y_shake < 0) {
-        SDL_Rect rect = {0, App::screenHeight + y_shake, App::screenWidth, App::screenHeight};
-        SDL_FillRect(screen, &rect, 0x0);       //fill empty area with black
-    }
+    const auto black = [](int iLeft, int iTop, int iRight, int iBottom) {
+        SDL_Rect rect = {plat::viewX(iLeft), plat::viewY(iTop), 0, 0};
+        rect.w = plat::viewX(iRight) - rect.x;
+        rect.h = plat::viewY(iBottom) - rect.y;
+        SDL_FillRect(screen, &rect, 0x0);
+    };
 
-    if (x_shake > 0) {
-        SDL_Rect rect = {0, 0, x_shake, App::screenHeight};
-        SDL_FillRect(screen, &rect, 0x0);       //fill empty area with black
-    } else if (x_shake < 0) {
-        SDL_Rect rect = {App::screenWidth + x_shake, 0, App::screenWidth, App::screenHeight};
-        SDL_FillRect(screen, &rect, 0x0);       //fill empty area with black
-    }
+    if (y_shake > 0)
+        black(0, 0, App::screenWidth, y_shake);
+    else if (y_shake < 0)
+        black(0, App::screenHeight + y_shake, App::screenWidth, App::screenHeight);
+
+    if (x_shake > 0)
+        black(0, 0, x_shake, App::screenHeight);
+    else if (x_shake < 0)
+        black(App::screenWidth + x_shake, 0, App::screenWidth, App::screenHeight);
 }
 
 void GameplayState::drawPlayerSwap()
@@ -1270,51 +1147,67 @@ void GameplayState::drawOutOfScreenIndicators()
 
 void GameplayState::drawEverything(short iCountDownState, short iScoreTextOffset[4])
 {
+    camera.Update();
+    camera.Begin();
     drawBackLayer();
     drawMiddleLayer();
     drawFrontLayer();
 
     drawSpotlights();
+    drawOutOfScreenIndicators();
+    camera.End();
+
+    camera.DrawOthers();
     drawScoreboard(iScoreTextOffset);
     drawWindMeter();
-    drawOutOfScreenIndicators();
     drawCountdown();
     drawScreenFade();
+
+    camera.Begin();
     drawPlayerSwap();
     drawScreenShakeBackground();
+    camera.End();
 }
 
 void drawExitPauseDialog()
 {
-    if (game_values.flags.pausegame) {
-        rm->spr_dialog.draw(224, 176);
-        rm->menu_font_large.drawCentered(App::screenWidth/2, 194, "Pause");
+    rm->menu_font_large.drawCentered(App::screenWidth/2, 170, game_values.flags.exitinggame ? "Leave the Match?" : "Pause");
+    rm->menu_font_small.drawCentered(App::screenWidth/2, 250, game_values.gamemode->GetModeName());
+    if (game_values.gamemode->goal != -1)
+        rm->menu_font_small.drawCentered(App::screenWidth/2, 290, game_values.gamemode->GetGoalName() + ": " + std::to_string(game_values.gamemode->goal));
+}
 
-        //menu_font_large.drawCentered(App::screenWidth/2, App::screenHeight/2, game_values.gamemode->GetModeName());
-        short iMode = GetModeIconIndexFromMode(game_values.gamemode->gamemode);
+extern CGM_Bonus* bonushousemode;
+static bool fPauseExit;  //"Exit" is selected in the pause dialog
+bool IsExitAllowed();
 
-        rm->menu_mode_large.draw(304, 224, {iMode << 5, 0, 32, 32});
-
-        std::string szGoal = game_values.gamemode->GetGoalName() + ": ";
-
-        if (game_values.gamemode->goal == -1)
-            szGoal += "Unlimited";
-        else
-            szGoal += std::to_string(game_values.gamemode->goal);
-
-        rm->menu_font_large.drawCentered(App::screenWidth/2, 264, szGoal.c_str());
+bool GameplayState::page(UI_Page& page) const
+{
+    if (!game_values.flags.pausegame && !game_values.flags.exitinggame) {
+        if (game_values.gamemode != bonushousemode)
+            return false;
+        bonushousemode->page(page);
+        return true;
     }
 
+    const auto add = [&](const char* szLabel, bool fSelected) {
+        UI_Cell cell;
+        cell.label = szLabel;
+        cell.selected = fSelected;
+        page.cells.push_back(std::move(cell));
+    };
     if (game_values.flags.exitinggame) {
-        rm->spr_dialog.draw(App::screenWidth * 0.35f, App::screenHeight*0.37f);
-        rm->menu_font_large.drawCentered(App::screenWidth * 0.5f, App::screenHeight*0.46f - (rm->menu_font_large.getHeight() >> 1), "Exit Game");
-
-        rm->spr_dialogbutton.draw(App::screenWidth * 0.37f, App::screenHeight*0.52f, {0, (game_values.flags.exityes ? 34 : 0), 80, 34});
-        rm->spr_dialogbutton.draw(App::screenWidth * 0.51f, App::screenHeight*0.52f, {0, (game_values.flags.exityes ? 0 : 34), 80, 34});
-
-        rm->menu_font_large.draw(App::screenWidth * 0.43f - (rm->menu_font_large.getWidth("Yes") >> 1),  App::screenHeight*0.56f - (rm->menu_font_large.getHeight() >> 1), "Yes");
-        rm->menu_font_large.draw(App::screenWidth * 0.57f - (rm->menu_font_large.getWidth("No") >> 1),  App::screenHeight*0.56f - (rm->menu_font_large.getHeight() >> 1), "No");
+        page.title = "Leave the Match?";
+        add("Yes", game_values.flags.exityes);
+        add("No", !game_values.flags.exityes);
+        page.cells[1].joined = true;
+    } else {
+        page.title = "Pause";
+        add("Go On", !fPauseExit);
+        if (IsExitAllowed())
+            add("Leave the Match", fPauseExit);
     }
+    return true;
 }
 
 bool IsPauseAllowed()
@@ -1704,6 +1597,29 @@ bool updateExitPauseDialog(short iCountDownState) // true on exit
 
         for (int iPlayer = 0; iPlayer < 4; iPlayer++) {
             COutputControl * playerKeys = &game_values.playerInput.outputControls[iPlayer];
+            const CPlayerInput::Tap& tap = game_values.playerInput.taps[iPlayer];  //of that console
+
+            //DS port: the pause dialog on the lower screen is used with the menus' buttons
+            if (game_values.flags.pausegame) {
+                bool fChosen = playerKeys->menu_select.fPressed;
+                if (tap.fPressed) {
+                    fPauseExit = tap.iCell == 1;
+                    fChosen = true;
+                } else if (playerKeys->menu_up.fPressed || playerKeys->menu_down.fPressed) {
+                    fPauseExit = !fPauseExit && IsExitAllowed();
+                } else if (playerKeys->menu_cancel.fPressed) {
+                    fPauseExit = false;
+                    fChosen = true;
+                }
+                if (fChosen) {
+                    game_values.flags.pausegame = false;
+                    game_values.flags.exitinggame = fPauseExit && IsExitAllowed();
+                    game_values.playerInput.ResetKeys();
+                    ifSoundOnPlay(rm->sfx_pause);
+                    break;
+                }
+                continue;
+            }
 
             //If the start key is pressed (pause key)
             if (playerKeys->game_start.fPressed && IsPauseAllowed()) {
@@ -1711,6 +1627,7 @@ bool updateExitPauseDialog(short iCountDownState) // true on exit
                     game_values.flags.pausegame = !game_values.flags.pausegame;
 
                     if (game_values.flags.pausegame) {
+                        fPauseExit = false;
                         //Stop the pwings sound if it is on
                         if (rm->sfx_flyingsound.isPlaying())
                             rm->sfx_flyingsound.stop();
@@ -1749,12 +1666,14 @@ bool updateExitPauseDialog(short iCountDownState) // true on exit
 
             //Deal with input to game exit dialog box
             if (game_values.flags.exitinggame) {
-                if (playerKeys->menu_left.fPressed)
+                if (playerKeys->menu_left.fPressed || playerKeys->menu_up.fPressed)
                     game_values.flags.exityes = true;
-                else if (playerKeys->menu_right.fPressed)
+                else if (playerKeys->menu_right.fPressed || playerKeys->menu_down.fPressed || playerKeys->menu_cancel.fPressed)
                     game_values.flags.exityes = false;
+                if (tap.fPressed)
+                    game_values.flags.exityes = tap.iCell == 0;
 
-                if (playerKeys->menu_select.fPressed) {
+                if (playerKeys->menu_select.fPressed || playerKeys->menu_cancel.fPressed || tap.fPressed) {
                     if (game_values.flags.exityes) {
                         CleanUp();
                         game_values.flags.exitinggame = false;
@@ -2095,15 +2014,17 @@ void GameplayState::onEnterState()
 #ifdef _DEBUG
     exitgametimer = 0;
 #endif
+
+    camera.Reset();
 }
 
 void GameplayState::handleInput()
 {
-    game_values.playerInput.ClearPressedKeys(game_values.flags.exitinggame ? 1 : 0);
+    game_values.playerInput.ClearPressedKeys(game_values.flags.exitinggame || game_values.flags.pausegame ? 1 : 0);
     // netplay.netPlayerInput.ClearGameActionKeys();
 
     //Use menu controls when exit game dialog is up
-    game_values.playerInput.Update(game_values.flags.exitinggame ? 1 : 0);
+    game_values.playerInput.Update(game_values.flags.exitinggame || game_values.flags.pausegame ? 1 : 0);
 }
 
 bool shouldUpdate()

@@ -54,153 +54,48 @@ MI_SelectField<T>::MI_SelectField(const MI_SelectField<T>& other)
 
 
 template<typename T>
-void MI_SelectField<T>::Update()
+void MI_SelectField<T>::Cells(std::vector<UI_Cell>& cells)
 {
-    miModifyImageRight->Update();
-    miModifyImageLeft->Update();
+    UI_Cell cell;
+    cell.kind = fDisable ? UI_Cell::Info : UI_Cell::Choice;
+    cell.label = m_name;
+    if (!m_items.empty())
+        cell.value = currentItem().name;
+    cell.left = m_wraps || m_index > 0;
+    cell.right = m_wraps || m_index + 1 < m_items.size();
+    cells.push_back(std::move(cell));
 }
 
-
 template<typename T>
-void MI_SelectField<T>::Draw()
+MenuCodeEnum MI_SelectField<T>::Press(short)
 {
-    if (!m_visible)
-        return;
-
-    if (m_indent == 0) {
-        short iHalfWidth = m_width / 2;
-        m_spr->draw(m_pos.x, m_pos.y, {0, (fSelected ? 32 : 0) + m_adjustmentY, iHalfWidth, 32});
-        m_spr->draw(m_pos.x + iHalfWidth, m_pos.y, {512 - iHalfWidth, (fSelected ? 32 : 0) + m_adjustmentY, m_width - iHalfWidth, 32});
-    } else {
-        m_spr->draw(m_pos.x, m_pos.y, {0, (fSelected ? 32 : 0) + m_adjustmentY, m_indent - 16, 32});
-        m_spr->draw(m_pos.x + m_indent - 16, m_pos.y, {0, (fSelected ? 96 : 64), 32, 32});
-        m_spr->draw(m_pos.x + m_indent + 16, m_pos.y, {528 - m_width + m_indent, (fSelected ? 32 : 0) + m_adjustmentY, m_width - m_indent - 16, 32});
-    }
-
-    if (m_indent> 0)
-        rm->menu_font_large.drawChopRight(m_pos.x + 16, m_pos.y + 5, m_indent - 8, m_name.c_str());
-
-    if (!m_items.empty()) {
-        const short indent = (m_indent > 0) ? m_indent : 8;
-        rm->menu_font_large.drawChopRight(m_pos.x + indent + 8, m_pos.y + 5, m_width - indent - 24, currentItem().name.c_str());
-    }
-
-    const bool drawLeft = m_index > 0;
-    if (m_wraps || drawLeft)
-        miModifyImageLeft->Draw();
-
-    const bool drawRight = (m_index + 1) < m_items.size();
-    if (m_wraps || drawRight)
-        miModifyImageRight->Draw();
-}
-
-
-template<typename T>
-MenuCodeEnum MI_SelectField<T>::Modify(bool modify)
-{
-    if (fDisable)
-        return MENU_CODE_UNSELECT_ITEM;
-
-    if (m_autoAdvance && modify) {
-        moveNext();
-        return mcItemChangedCode;
-    }
-
-    if (MENU_CODE_NONE != mcControlSelectedCode)
-        return mcControlSelectedCode;
-
-    miModifyImageLeft->setVisible(modify);
-    miModifyImageRight->setVisible(modify);
-    fModifying = modify;
-    return MENU_CODE_MODIFY_ACCEPTED;
-}
-
-
-template<typename T>
-MenuCodeEnum MI_SelectField<T>::SendInput(CPlayerInput * playerInput)
-{
-    for (int iPlayer = 0; iPlayer < 4; iPlayer++) {
-        short iNumMoves = 1;
-        if (m_fastScroll && playerInput->outputControls[iPlayer].menu_scrollfast.fDown)
-            iNumMoves = 10;
-
-        if (playerInput->outputControls[iPlayer].menu_right.fPressed || playerInput->outputControls[iPlayer].menu_down.fPressed) {
-            bool fMoved = false;
-
-            for (short iMove = 0; iMove < iNumMoves; iMove++)
-                fMoved |= moveNext();
-
-            if (fMoved)
-                return mcItemChangedCode;
-        }
-
-        if (playerInput->outputControls[iPlayer].menu_left.fPressed || playerInput->outputControls[iPlayer].menu_up.fPressed) {
-            bool fMoved = false;
-
-            for (short iMove = 0; iMove < iNumMoves; iMove++)
-                fMoved |= movePrev();
-
-            if (fMoved)
-                return mcItemChangedCode;
-        }
-
-        if (playerInput->outputControls[iPlayer].menu_random.fPressed) {
-            if (moveRandom())
-                return mcItemChangedCode;
-        }
-
-        if (playerInput->outputControls[iPlayer].menu_select.fPressed || playerInput->outputControls[iPlayer].menu_cancel.fPressed) {
-            miModifyImageLeft->setVisible(false);
-            miModifyImageRight->setVisible(false);
-
-            fModifying = false;
-
-            updateOutput();
-
-            return MENU_CODE_UNSELECT_ITEM;
-        }
-    }
-
-    return MENU_CODE_NONE;
-}
-
-
-template<typename T>
-MenuCodeEnum MI_SelectField<T>::MouseClick(short iMouseX, short iMouseY) {
     if (fDisable)
         return MENU_CODE_NONE;
-
-    //If we are modifying this control, see if we clicked on a next/prev button
-    if (fModifying) {
-        short x, y, w, h;
-
-        miModifyImageLeft->GetPositionAndSize(x, y, w, h);
-        if (x <= iMouseX && iMouseX < x + w && y <= iMouseY && iMouseY < y + h) {
-            if (movePrev()) {
-                return mcItemChangedCode == MENU_CODE_NONE
-                    ? MENU_CODE_CLICKED
-                    : mcItemChangedCode;
-            }
-        }
-
-        miModifyImageRight->GetPositionAndSize(x, y, w, h);
-        if (x <= iMouseX && iMouseX < x + w && y <= iMouseY && iMouseY < y + h) {
-            if (moveNext()) {
-                return mcItemChangedCode == MENU_CODE_NONE
-                    ? MENU_CODE_CLICKED
-                    : mcItemChangedCode;
-            }
-        }
-    }
-
-    //Otherwise just check to see if we clicked on the whole control
-    if (m_pos.x <= iMouseX && iMouseX < m_pos.x + m_width && m_pos.y <= iMouseY && iMouseY < m_pos.y + 32)
-        return MENU_CODE_CLICKED;
-
-    //Otherwise this control wasn't clicked at all
-    return MENU_CODE_NONE;
+    if (MENU_CODE_NONE != mcControlSelectedCode)
+        return mcControlSelectedCode;
+    return moveNext() ? mcItemChangedCode : MENU_CODE_NONE;
 }
 
+template<typename T>
+MenuCodeEnum MI_SelectField<T>::Step(short, int direction, bool fast)
+{
+    if (fDisable)
+        return MENU_CODE_NONE;
+    bool fMoved = false;
+    for (int i = fast ? (m_wraps && !m_fastScroll ? 5 : 10) : 1; i > 0; i--) {
+        const bool fMore = direction > 0 ? moveNext() : movePrev();
+        fMoved |= fMore;
+        if (!fMore)
+            break;
+    }
+    return fMoved ? mcItemChangedCode : MENU_CODE_NONE;
+}
+
+template<typename T>
+MenuCodeEnum MI_SelectField<T>::Random(short)
+{
+    return !fDisable && moveRandom() ? mcItemChangedCode : MENU_CODE_NONE;
+}
 
 template<typename T>
 void MI_SelectField<T>::Refresh()

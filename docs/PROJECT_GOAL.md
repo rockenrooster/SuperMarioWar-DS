@@ -10,8 +10,9 @@ Version 1.0 had a smaller goal: one mode on one map for two players.
 
 - **The original's own code** runs on the DS, over a small layer that replaces SDL, files and
   sound ([HOW_IT_WORKS.md](HOW_IT_WORKS.md)). So its rules need no second version.
-- **The upper screen** shows what the original's window showed. **The lower screen** shows the
-  scores and the buttons.
+- **The rules are the original's, the screens are the DS's.** The upper screen shows the arena, the
+  lower one the menus and scores, at a size to read and to touch. Where the original's look does
+  not work on a DS, the DS wins.
 - **Up to four players:** one or two people on each of one or two consoles, the rest computer
   players. Two consoles play over local wireless, in lockstep.
 - **One ROM** for both consoles, with all data inside.

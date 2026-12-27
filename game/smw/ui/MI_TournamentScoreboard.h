@@ -15,6 +15,8 @@ public:
 
     void Update() override;
     void Draw() override;
+    void Cells(std::vector<UI_Cell>& cells) override;
+    const std::string* Title() const override;
 
     void CreateScoreboard(short numTeams, short numGames, gfxSprite* spr_icons);
     void RefreshWorldScores(short gameWinner);

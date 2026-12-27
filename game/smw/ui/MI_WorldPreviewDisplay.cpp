@@ -18,6 +18,7 @@ MI_WorldPreviewDisplay::MI_WorldPreviewDisplay(short x, short y, short cols, sho
     , iCols(cols)
     , iRows(rows)
 {
+    ShowOnTop(true);
     Init();
 }
 
@@ -188,6 +189,8 @@ void MI_WorldPreviewDisplay::Draw()
     if (!m_visible)
         return;
 
+    plat::drawFill({0, 0, 640, 480}, 0, 255);
+
     //DS port: a match has thrown the world away, or it is the big one that was played
     if (g_worldmap.iTileSize != PREVIEWTILESIZE)
         SetWorld();
@@ -197,10 +200,12 @@ void MI_WorldPreviewDisplay::Draw()
 
     const SDL_Rect window = {rectDstSurface.x, rectDstSurface.y, rectSrcSurface.w, rectSrcSurface.h};
     plat::setWindow(&window);
+    plat::setView(2, 1, m_pos.x, m_pos.y);  //320 x 240 become the whole screen
     const short iX = window.x - iMapOffsetX;
     const short iY = window.y - iMapOffsetY;
     g_worldmap.DrawWindow(iX - iMapDrawOffsetCol * PREVIEWTILESIZE, iY - iMapDrawOffsetRow * PREVIEWTILESIZE, window, iAnimationFrame);
     g_worldmap.Draw(iX + iMapGlobalOffsetX, iY + iMapGlobalOffsetY, false, false);
+    plat::setView();
     plat::setWindow(nullptr);
 }
 

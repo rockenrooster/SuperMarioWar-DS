@@ -14,6 +14,11 @@ public:
 
     void Update() override;
     void Draw() override;
+    void Cells(std::vector<UI_Cell>& cells) override;
+    const std::string* Title() const override;
+    const char* Hint() const override;
+    short ShownTeam() const;
+    int iViewX = 0, iViewY = 0;
 
     MenuCodeEnum SendInput(CPlayerInput * playerInput) override;
     MenuCodeEnum Modify(bool modify) override;

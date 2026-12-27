@@ -1073,7 +1073,8 @@ void CMap::drawThumbnailPlatforms(gfxSprite& targetSurface)
 void CMap::preDrawPreviewWarps(gfxSprite& targetSurface, bool fThumbnail)
 {
 #ifdef SMW_MAP_PICTURES
-    return;
+    if (fThumbnail)  //these are in the finished picture
+        return;
 #endif
 
     short iTileSize = 16;
@@ -1101,7 +1102,8 @@ void CMap::preDrawPreviewWarps(gfxSprite& targetSurface, bool fThumbnail)
 void CMap::preDrawPreviewMapItems(gfxSprite& targetSurface, bool fThumbnail)
 {
 #ifdef SMW_MAP_PICTURES
-    return;
+    if (fThumbnail)  //these are in the finished picture
+        return;
 #endif
 
     short iTileSize = 16;
@@ -1176,7 +1178,8 @@ void CMap::preDrawPreviewBackground(const gfxSprite& background, gfxSprite& targ
 void CMap::preDrawPreviewBlocks(gfxSprite& targetSurface, bool fThumbnail)
 {
 #ifdef SMW_MAP_PICTURES
-    return;
+    if (fThumbnail)  //these are in the finished picture
+        return;
 #endif
 
     if (!fThumbnail) {

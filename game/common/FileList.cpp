@@ -241,6 +241,12 @@ SkinList::SkinList()
     utils::sort(m_skins, [](const SkinListNode& lhs, const SkinListNode& rhs) {
         return lhs.name < rhs.name;
     });
+
+    //DS port: the original's Mario is called after its file
+    for (auto& skin : m_skins) {
+        if (skin.name == "0smw")
+            skin.name = "Mario";
+    }
 }
 
 

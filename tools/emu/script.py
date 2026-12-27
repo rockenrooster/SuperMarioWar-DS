@@ -1,12 +1,14 @@
 """The same buttons, frame by frame, on the DS and on the PC; the pictures side by side.
   python tools/emu/script.py out.png press S press A run 60 shot ...
-Commands as in src/host/main.cpp: reset <seed>, press <buttons> [frames], run <frames>, match <mode> <map> <control> [seed], shot."""
+Commands as in src/host/main.cpp: reset <seed>, press <buttons> [frames], run <frames>, match <mode> <map> <control> [seed], shot,
+tap <cell> <0 all of it, 1 left arrow, 2 right arrow, 3 back>: the lower screen is touched."""
 import struct, subprocess, sys, time
 from PIL import Image
 import dsemu, try_ as t
 
 NAMES = "ABESrludRLXYTU"
 ROOT = dsemu.ROOT
+(ROOT / "builds/shots").mkdir(parents=True, exist_ok=True)
 
 
 def mask(s):
@@ -23,6 +25,9 @@ def parse(words):
             n = 4
             if i < len(words) and words[i].isdigit(): n = int(words[i]); i += 1
             out += [("frames", m, n), ("frames", 0, 4)]
+        elif w == "tap":                                # a cell of the lower screen, and 0 all of it, 1 left, 2 right, 3 back
+            v = int(words[i]) | int(words[i + 1]) << 7; i += 2
+            out += [("frames", 0x30 | v & 15 | v >> 4 << 6, 4), ("frames", 0, 4)]
         elif w == "run": out.append(("frames", 0, int(words[i]))); i += 1
         elif w == "match":
             a = words[i:i + 3]; i += 3

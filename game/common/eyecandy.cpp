@@ -528,6 +528,7 @@ void EC_Announcement::update()
 
 void EC_Announcement::draw() const
 {
+    const plat::NoView screen;
     for (short iRect = 0; iRect < 4; iRect++)
         rm->menu_dialog.draw(rDstRect[iRect].x, rDstRect[iRect].y, {rSrcRect[iRect].x, rSrcRect[iRect].y, rSrcRect[iRect].w, rSrcRect[iRect].h});
 

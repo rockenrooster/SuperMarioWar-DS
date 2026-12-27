@@ -68,8 +68,25 @@ bool cutToWindow(SDL_Rect& from, SDL_Rect& to) {
     from.w = to.w; from.h = to.h;
     return to.w > 0 && to.h > 0;
 }
+struct { int times = 1, of = 1, left = 0, top = 0; } view;
+// Rounded to the nearest: down would put half of the pictures a DS pixel beside the background.
+int scaled(int v) {
+    if (view.times == view.of) return v;
+    v = v * view.times * 2 + view.of;
+    const int d = view.of * 2;
+    return v >= 0 ? v / d : -((d - 1 - v) / d);
+}
+void toView(SDL_Rect& r) {
+    const int x = scaled(r.x - view.left), y = scaled(r.y - view.top);
+    r.w = scaled(r.x + r.w - view.left) - x; r.h = scaled(r.y + r.h - view.top) - y;
+    r.x = x; r.y = y;
+}
 FAST void drawSource(const Source& src, SDL_Rect from, SDL_Rect to, uint8_t alpha) {
     if (!cutToWindow(from, to)) return;
+    if (view.times != view.of || view.left || view.top) {
+        toView(to);
+        if (to.x >= SCREEN_W || to.y >= SCREEN_H || to.x + to.w <= 0 || to.y + to.h <= 0) return;
+    }
     note({ src, from, to, 0, alpha });
     showSource(src, from, to, alpha);
 }
@@ -152,6 +169,12 @@ void setWindow(const SDL_Rect* w) {
     windowed = w;
     if (w) window = *w;
 }
+void setView(int times, int of, int left, int top) { view = { times, of, left, top }; }
+bool viewSet() { return view.times != view.of || view.left || view.top; }
+NoView::NoView() : times(view.times), of(view.of), left(view.left), top(view.top) { view = {}; }
+NoView::~NoView() { view = { times, of, left, top }; }
+int viewX(int x) { return scaled(x - view.left); }
+int viewY(int y) { return scaled(y - view.top); }
 void repeatFrame() {
     repeating = true;
     for (const Drawn& d : drawn)
@@ -164,8 +187,11 @@ void present() {
     fresh = true;
 }
 
-void drawDarkness(const std::vector<Light>& lights) {
+void drawDarkness(const std::vector<Light>& world) {
     constexpr int BAND = 5;                            // two DS lines
+    std::vector<Light> lights = world;
+    for (Light& l : lights) l = { viewX(l.x), viewY(l.y), l.radius * view.times / view.of };
+    const int around = SCREEN_W * view.times / view.of;
     for (int y = 0; y < SCREEN_H; y += BAND) {
         // The lit stretches of this band, sorted; the rest is black.
         std::vector<std::pair<int, int>> lit;
@@ -174,7 +200,7 @@ void drawDarkness(const std::vector<Light>& lights) {
             if (dy * dy >= l.radius * l.radius) continue;
             int half = 0;
             while ((half + 1) * (half + 1) + dy * dy <= l.radius * l.radius) ++half;
-            for (int wrap = -SCREEN_W; wrap <= SCREEN_W; wrap += SCREEN_W)
+            for (int wrap = -around; wrap <= around; wrap += around)
                 if (l.x + wrap + half > 0 && l.x + wrap - half < SCREEN_W) lit.push_back({ l.x + wrap - half, l.x + wrap + half });
         }
         std::sort(lit.begin(), lit.end());

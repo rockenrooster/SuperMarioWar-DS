@@ -16,16 +16,16 @@ public:
     virtual ~MI_AnnouncerField();
 
     //Called when user selects this control to change it's value
-    MenuCodeEnum Modify(bool modify) override;
 
     //Updates animations or other events every frame
-    void Update() override;
 
     //Draws every frame
-    void Draw() override;
 
     //Sends player input to control on every frame
-    MenuCodeEnum SendInput(CPlayerInput * playerInput) override;
+    void Cells(std::vector<UI_Cell>& cells) override;
+    MenuCodeEnum Press(short part) override { return Step(part, 1, false); }
+    MenuCodeEnum Step(short part, int direction, bool fast) override;
+    MenuCodeEnum Random(short part) override;
 
 protected:
     void UpdateName();

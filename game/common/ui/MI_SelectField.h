@@ -89,12 +89,12 @@ public:
     void updateOutput() const;
 
 public:
-    void Update() override;  //! Updates animations or other events every frame
-    void Draw() override;  //! Draws every frame
+    void Draw() override {}
+    void Cells(std::vector<UI_Cell>& cells) override;
+    MenuCodeEnum Press(short part) override;
+    MenuCodeEnum Step(short part, int direction, bool fast) override;
+    MenuCodeEnum Random(short part) override;
     void Refresh() override;
-    MenuCodeEnum Modify(bool modify) override;  //! Called when user selects this control to change it's value
-    MenuCodeEnum SendInput(CPlayerInput* playerInput) override;  //! Sends player input to control on every frame
-    MenuCodeEnum MouseClick(short iMouseX, short iMouseY) override;
 
 protected:
     gfxSprite* m_spr = nullptr;

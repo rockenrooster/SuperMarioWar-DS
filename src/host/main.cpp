@@ -1,5 +1,6 @@
 // Drives the game on the PC.  smw.exe <data folder> [commands]; each command is
 //   press <buttons> [n]   hold the buttons for n frames (4), then let go for 4
+//   tap <cell> <what>     touch a cell of the lower screen: 0 choose, 1 left arrow, 2 right arrow, 3 back
 //   run <n>               n frames without buttons
 //   shot <file.bmp>       save the screen as the last frame drew it
 //   match <mode> <map> <control> [seed]   control: 4 digits, 0 nobody 1 player 2 computer
@@ -7,7 +8,7 @@
 //   reset <seed>          back to the main menu, as if just started
 //   state                 digest, players, score
 //   sweep <first> <step> <frames>   four computer players on every <step>th map, modes in turn
-//   monkey <frames> <seed>          random buttons
+//   monkey <frames> <seed>          random buttons and touches
 //   record <file>         from now on note how the pictures are cut; written at the end
 //   bake <first> <step>   pictures of every <step>th map to standard output
 //   time                  milliseconds since the last one
@@ -56,6 +57,10 @@ int main(int argc, char** argv) {
             const int n = i + 1 < argc && isdigit(argv[i + 1][0]) ? atoi(next()) : 4;
             frames(n, b, false);
             frames(4, 0, false);
+        } else if (c == "tap") {
+            const int cell = atoi(next());
+            frames(4, plat::tap(cell, atoi(next())), false);
+            frames(4, 0, false);
         } else if (c == "run") frames(atoi(next()), 0, false);
         else if (c == "shot") { frames(1, 0, true); host::savePicture(next(), host::screen, plat::SCREEN_W, plat::SCREEN_H); }
         else if (c == "match") {
@@ -89,7 +94,8 @@ int main(int argc, char** argv) {
                 const unsigned pick = r >> 20 & 15;
                 // mostly directions and A; now and then the others
                 static const uint16_t keys[16] = { 64, 128, 128, 16, 32, 1, 1, 1, 1, 128, 16, 2, 1024, 512, 256, 8 };
-                frames(4, keys[pick], false);
+                // one in eight is a touch: some cell, chosen, changed or only selected
+                frames(4, (r >> 24 & 7) ? keys[pick] : plat::tap(r >> 8 & 15, pick % 5 == 3 ? 0 : pick % 5), false);
                 frames(4, 0, false);
                 if (game_state() == 5 && (played += 8) > 1500) {   // a long match: leave it, there is more to see
                     for (const uint16_t b : { 4, 32, 1 }) { frames(4, b, false); frames(12, 0, false); }

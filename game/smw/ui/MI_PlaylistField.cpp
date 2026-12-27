@@ -26,83 +26,37 @@ MI_PlaylistField::MI_PlaylistField(gfxSprite* nspr, short x, short y, std::strin
     miModifyImageRight->setVisible(false);
 }
 
-MenuCodeEnum MI_PlaylistField::Modify(bool modify)
+MenuCodeEnum MI_PlaylistField::Step(short, int direction, bool)
 {
-    miModifyImageLeft->setVisible(modify);
-    miModifyImageRight->setVisible(modify);
-
-    fModifying = modify;
-    return MENU_CODE_MODIFY_ACCEPTED;
-}
-
-MenuCodeEnum MI_PlaylistField::SendInput(CPlayerInput * playerInput)
-{
-    for (int iPlayer = 0; iPlayer < 4; iPlayer++) {
-        if (playerInput->outputControls[iPlayer].menu_right.fPressed || playerInput->outputControls[iPlayer].menu_down.fPressed) {
-            musiclist->next();
-            rm->backgroundmusic[2].stop();
-            rm->backgroundmusic[2] = sfxMusic(musiclist->music(1));
-
-            if (game_values.music)
-                rm->backgroundmusic[2].play(false, false);
-
-            return MENU_CODE_NONE;
-        }
-
-        if (playerInput->outputControls[iPlayer].menu_left.fPressed || playerInput->outputControls[iPlayer].menu_up.fPressed) {
-            musiclist->prev();
-            rm->backgroundmusic[2].stop();
-            rm->backgroundmusic[2] = sfxMusic(musiclist->music(1));
-
-            if (game_values.music)
-                rm->backgroundmusic[2].play(false, false);
-
-            return MENU_CODE_NONE;
-        }
-
-        if (playerInput->outputControls[iPlayer].menu_random.fPressed) {
-            musiclist->random();
-            rm->backgroundmusic[2].stop();
-            rm->backgroundmusic[2] = sfxMusic(musiclist->music(1));
-
-            if (game_values.music)
-                rm->backgroundmusic[2].play(false, false);
-
-            return MENU_CODE_NONE;
-        }
-
-        if (playerInput->outputControls[iPlayer].menu_select.fPressed || playerInput->outputControls[iPlayer].menu_cancel.fPressed) {
-            miModifyImageLeft->setVisible(false);
-            miModifyImageRight->setVisible(false);
-
-            fModifying = false;
-
-            return MENU_CODE_UNSELECT_ITEM;
-        }
-    }
-
+    if (direction > 0)
+        musiclist->next();
+    else
+        musiclist->prev();
+    Changed();
     return MENU_CODE_NONE;
 }
 
-void MI_PlaylistField::Update()
+MenuCodeEnum MI_PlaylistField::Random(short)
 {
-    miModifyImageRight->Update();
-    miModifyImageLeft->Update();
+    musiclist->random();
+    Changed();
+    return MENU_CODE_NONE;
 }
 
-void MI_PlaylistField::Draw()
+void MI_PlaylistField::Changed()
 {
-    if (!m_visible)
-        return;
+    rm->backgroundmusic[2].stop();
+    rm->backgroundmusic[2] = sfxMusic(musiclist->music(1));
+    if (game_values.music)
+        rm->backgroundmusic[2].play(false, false);
+}
 
-    //Draw the select field background
-    spr->draw(m_pos.x, m_pos.y, {0, (fSelected ? 32 : 0), iIndent - 16, 32});
-    spr->draw(m_pos.x + iIndent - 16, m_pos.y, {0, (fSelected ? 96 : 64), 32, 32});
-    spr->draw(m_pos.x + iIndent + 16, m_pos.y, {528 - iWidth + iIndent, (fSelected ? 32 : 0), iWidth - iIndent - 16, 32});
-
-    rm->menu_font_large.drawChopRight(m_pos.x + 16, m_pos.y + 5, iIndent - 8, szName.c_str());
-    rm->menu_font_large.drawChopRight(m_pos.x + iIndent + 8, m_pos.y + 5, iWidth - iIndent - 24, musiclist->currentName().c_str());
-
-    miModifyImageLeft->Draw();
-    miModifyImageRight->Draw();
+void MI_PlaylistField::Cells(std::vector<UI_Cell>& cells)
+{
+    UI_Cell cell;
+    cell.kind = UI_Cell::Choice;
+    cell.label = szName;
+    cell.value = musiclist->currentName();
+    cell.left = cell.right = true;
+    cells.push_back(std::move(cell));
 }

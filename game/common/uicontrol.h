@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ui/Cells.h"
 #include "ui/MenuCode.h"
 #include "math/Vec2.h"
 
@@ -44,9 +45,26 @@ public:
         return MENU_CODE_MODIFY_ACCEPTED;
     }
 
-    virtual MenuCodeEnum MouseClick(short iMouseX, short iMouseY) {
-        return MENU_CODE_NONE;
-    }
+    /// DS port: what the lower screen shows of this control; nothing: it cannot be chosen.
+    virtual void Cells(std::vector<UI_Cell>&) {}
+    /// A cell was chosen, or changed by one step (ten: fast).
+    virtual MenuCodeEnum Press(short part) { return Modify(true); }
+    virtual MenuCodeEnum Step(short part, int direction, bool fast) { return MENU_CODE_NONE; }
+    virtual MenuCodeEnum Random(short part) { return MENU_CODE_NONE; }
+    /// The title of the page while this control is there.
+    virtual const std::string* Title() const { return nullptr; }
+    /// The line below the cells while this control is selected.
+    virtual const char* Hint() const { return nullptr; }
+
+    /// In the same line as the button before it.
+    void JoinLine() { m_joined = true; }
+    bool IsJoined() const { return m_joined; }
+
+    /// Draw() is for the upper screen, and only called if this was set.
+    void ShowOnTop(bool fills = false) { m_onTop = true; m_fillsTop = fills; }
+    /// Nothing of the menu's background is seen behind it.
+    bool FillsTop() const { return m_fillsTop; }
+    bool IsOnTop() const { return m_onTop; }
 
     virtual void Refresh() {}
 
@@ -108,6 +126,9 @@ protected:
     bool fAutoModify = false;
     bool fDisable = false;
     bool m_visible = true;
+    bool m_onTop = false;
+    bool m_fillsTop = false;
+    bool m_joined = false;
 
     std::array<UI_Control*, 4> m_neighbors;
 

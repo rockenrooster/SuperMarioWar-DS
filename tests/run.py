@@ -52,8 +52,8 @@ def opening(n):
     tours, each of the 15 worlds; every fourth session starts at the main menu instead."""
     kind = n % 4
     if not kind: return []
-    words = ["press", "A", "run", 5, "press", "u", "press", "A"] + ["press", "r"] * kind + ["press", "A", "run", 5, "press", "d", "press", "A"]
-    return words + ["press", "r"] * (n // 4) + ["press", "A", "press", "d", "press", "A", "run", 5]
+    words = ["press", "A", "run", 5, "press", "u"] + ["press", "r"] * kind + ["run", 5, "press", "d"]
+    return words + ["press", "r"] * (n // 4) + ["press", "d", "press", "A", "run", 5]
 
 
 reached = [0] * 16                                     # frames in each AppState, all sessions

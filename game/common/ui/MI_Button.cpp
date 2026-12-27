@@ -34,33 +34,11 @@ MenuCodeEnum MI_Button::SendInput(CPlayerInput*)
     return menuCode;
 }
 
-void MI_Button::Draw()
+void MI_Button::Cells(std::vector<UI_Cell>& cells)
 {
-    if (!m_visible)
-        return;
-
-    spr->draw(m_pos.x, m_pos.y, {0, (fSelected ? 32 : 0) + iAdjustmentY, iHalfWidth, 32});
-    spr->draw(m_pos.x + iHalfWidth, m_pos.y, {512 - iWidth + iHalfWidth, (fSelected ? 32 : 0) + iAdjustmentY, iWidth - iHalfWidth, 32});
-
-    const SDL_Rect srcRect {iImageSrcX, iImageSrcY, iImageW, iImageH};
-
-    switch (m_text_align) {
-        case TextAlign::LEFT:
-            rm->menu_font_large.drawChopRight(m_pos.x + 16 + (iImageW > 0 ? iImageW + 2 : 0), m_pos.y + 5, iWidth - 32, szName.c_str());
-            if (sprImage)
-                sprImage->draw(m_pos.x + 16, m_pos.y + 16 - (iImageH >> 1), srcRect);
-            break;
-        case TextAlign::CENTER:
-            rm->menu_font_large.drawCentered(m_pos.x + ((iWidth + (iImageW > 0 ? iImageW + 2 : 0)) >> 1), m_pos.y + 5, szName.c_str());
-            if (sprImage)
-                sprImage->draw(m_pos.x + (iWidth >> 1) - ((iTextW + iImageW) >> 1) - 1, m_pos.y + 16 - (iImageH >> 1), srcRect);
-            break;
-        case TextAlign::RIGHT:
-            rm->menu_font_large.drawRightJustified(m_pos.x + iWidth - 16, m_pos.y + 5, szName.c_str());
-            if (sprImage)
-                sprImage->draw(m_pos.x + iWidth - 18 - iTextW - iImageW, m_pos.y + 16 - (iImageH >> 1), srcRect);
-            break;
-    }
+    UI_Cell cell;
+    cell.label = szName;
+    cells.push_back(std::move(cell));
 }
 
 void MI_Button::SetName(std::string name)
@@ -76,18 +54,6 @@ void MI_Button::SetImage(gfxSprite* nsprImage, short x, short y, short w, short 
     iImageSrcY = y;
     iImageW = w;
     iImageH = h;
-}
-
-MenuCodeEnum MI_Button::MouseClick(short iMouseX, short iMouseY)
-{
-    if (fDisable)
-        return MENU_CODE_NONE;
-
-    if (iMouseX >= m_pos.x && iMouseX < m_pos.x + iWidth && iMouseY >= m_pos.y && iMouseY < m_pos.y + 32) {
-        return menuCode;
-    }
-
-    return MENU_CODE_NONE;
 }
 
 void MI_Button::SetOnPress(std::function<void()>&& func)

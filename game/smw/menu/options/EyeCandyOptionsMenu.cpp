@@ -37,6 +37,7 @@ UI_EyeCandyOptionsMenu::UI_EyeCandyOptionsMenu()
     miScoreStyleField->add("Corners", ScoreboardStyle::Corners);
     miScoreStyleField->setOutputPtr(&game_values.scoreboardstyle);
     miScoreStyleField->setCurrentValue(game_values.scoreboardstyle);
+    miScoreStyleField->setVisible(false);  //DS port: the scores are on the lower screen
 
     miCrunchField = new MI_SelectField<bool>(&rm->spr_selectfield, 70, 200, "Screen Crunch", 500, 220);
     miCrunchField->add("Off", false);

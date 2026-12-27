@@ -67,10 +67,8 @@ short iPowerupPositionMap[NUM_POWERUPS] = { 1, 0, 2, 6, 3, 8, 4,20,18, 7, 5,10,1
 
 MI_PowerupSelection::MI_PowerupSelection(short x, short y, short width, short numlines)
     : UI_Control(x, y)
-    , iNumLines(numlines)
-    , iTopStop(((iNumLines - 1) / 2) + 2)
-    , iBottomStop((NUM_POWERUPS / 2) - iNumLines + iTopStop)
 {
+    ShowOnTop();
     mMenu = std::make_unique<UI_Menu>();
 
     miOverride = new MI_SelectField<short>(&rm->spr_selectfield, 70, m_pos.y, "Use Settings From", 500, 250);
@@ -148,9 +146,6 @@ MI_PowerupSelection::MI_PowerupSelection(short x, short y, short width, short nu
     mMenu->AddControl(miOverride, NULL, miPreset, NULL, NULL);
     mMenu->AddControl(miPreset, miOverride, miPowerupSlider[0], NULL, NULL);
 
-    miUpArrow = new MI_Image(&rm->menu_verticalarrows, 310, 128, 20, 0, 20, 20, 1, 4, 8);
-    miDownArrow = new MI_Image(&rm->menu_verticalarrows, 310, 406, 0, 0, 20, 20, 1, 4, 8);
-    miUpArrow->setVisible(false);
 
     for (short iPowerup = 0; iPowerup < NUM_POWERUPS; iPowerup++) {
         UI_Control * upcontrol = NULL;
@@ -187,8 +182,6 @@ MI_PowerupSelection::MI_PowerupSelection(short x, short y, short width, short nu
     mMenu->AddControl(miRestoreDefaultsButton, miPowerupSlider[NUM_POWERUPS - 2], NULL, NULL, miClearButton);
     mMenu->AddControl(miClearButton, miPowerupSlider[NUM_POWERUPS - 1], NULL, miRestoreDefaultsButton, NULL);
 
-    //Setup positions and visible powerups
-    SetupPowerupFields();
 
     //Set enabled based on if we are overriding or not
     //EnablePowerupFields();
@@ -200,26 +193,9 @@ MI_PowerupSelection::MI_PowerupSelection(short x, short y, short width, short nu
     mMenu->AddControl(miDialogYesButton, NULL, NULL, NULL, miDialogNoButton);
     mMenu->AddControl(miDialogNoButton, NULL, NULL, miDialogYesButton, NULL);
 
-    mMenu->AddNonControl(miUpArrow);
-    mMenu->AddNonControl(miDownArrow);
 
     mMenu->setInitialFocus(miOverride);
     mMenu->SetCancelCode(MENU_CODE_BACK_TO_OPTIONS_MENU);
-}
-
-void MI_PowerupSelection::SetupPowerupFields()
-{
-    for (short iPowerup = 0; iPowerup < NUM_POWERUPS; iPowerup++) {
-        short iPosition = iPowerupPositionMap[iPowerup];
-        MI_PowerupSlider * slider = miPowerupSlider[iPosition];
-
-        if ((iPosition >> 1) < iOffset || (iPosition >> 1) >= iOffset + iNumLines)
-            slider->setVisible(false);
-        else {
-            slider->setVisible(true);
-            slider->SetPosition(m_pos.x + (iPosition % 2) * 295, m_pos.y + 84 + 38 * (iPosition / 2 - iOffset));
-        }
-    }
 }
 
 void MI_PowerupSelection::EnablePowerupFields(bool fEnable)
@@ -234,9 +210,6 @@ void MI_PowerupSelection::EnablePowerupFields(bool fEnable)
 MenuCodeEnum MI_PowerupSelection::Modify(bool modify)
 {
     mMenu->ResetMenu();
-    iOffset = 0;
-    iIndex = 0;
-    SetupPowerupFields();
 
     //EnablePowerupFields(game_values.poweruppreset >= 1 && game_values.poweruppreset <= 3);
 
@@ -266,9 +239,7 @@ MenuCodeEnum MI_PowerupSelection::SendInput(CPlayerInput* playerInput)
             game_values.allPowerupPresets[game_values.poweruppreset][iPowerupPositionMap[iPowerup]] = game_values.powerupweights[iPowerupPositionMap[iPowerup]];
         }
     } else if (MENU_CODE_RESTORE_DEFAULT_POWERUP_WEIGHTS == ret || MENU_CODE_CLEAR_POWERUP_WEIGHTS == ret) {
-        miDialogImage->setVisible(true);
-        miDialogAreYouText->setVisible(true);
-        miDialogSureText->setVisible(true);
+        mMenu->BeginDialog(MENU_CODE_CLEAR_POWERUP_WEIGHTS == ret ? "Clear All?" : "Restore Defaults?", miDialogYesButton, miDialogNoButton);
         miDialogYesButton->setVisible(true);
         miDialogNoButton->setVisible(true);
 
@@ -284,9 +255,7 @@ MenuCodeEnum MI_PowerupSelection::SendInput(CPlayerInput* playerInput)
             miDialogYesButton->SetCode(MENU_CODE_POWERUP_RESET_YES);
 
     } else if (MENU_CODE_POWERUP_RESET_YES == ret || MENU_CODE_POWERUP_RESET_NO == ret || MENU_CODE_POWERUP_CLEAR_YES == ret) {
-        miDialogImage->setVisible(false);
-        miDialogAreYouText->setVisible(false);
-        miDialogSureText->setVisible(false);
+        mMenu->EndDialog();
         miDialogYesButton->setVisible(false);
         miDialogNoButton->setVisible(false);
 
@@ -313,10 +282,6 @@ MenuCodeEnum MI_PowerupSelection::SendInput(CPlayerInput* playerInput)
                 game_values.allPowerupPresets[game_values.poweruppreset][iPowerup] = 0;
             }
         }
-    } else if (MENU_CODE_NEIGHBOR_UP == ret) {
-        MovePrev();
-    } else if (MENU_CODE_NEIGHBOR_DOWN == ret) {
-        MoveNext();
     }
 
     return ret;
@@ -329,45 +294,17 @@ void MI_PowerupSelection::Update()
 
 void MI_PowerupSelection::Draw()
 {
-    if (!m_visible)
-        return;
-
     mMenu->Draw();
 }
 
-void MI_PowerupSelection::MoveNext()
+void MI_PowerupSelection::Cells(std::vector<UI_Cell>& cells)
 {
-    iIndex++;
-
-    if (iIndex > iTopStop && iIndex <= iBottomStop) {
-        iOffset++;
-        SetupPowerupFields();
-    }
-
-    AdjustDisplayArrows();
+    mMenu->Cells(cells);
 }
 
-void MI_PowerupSelection::MovePrev()
+const std::string* MI_PowerupSelection::Title() const
 {
-    iIndex--;
-
-    if (iIndex >= iTopStop && iIndex < iBottomStop) {
-        iOffset--;
-        SetupPowerupFields();
-    }
-
-    AdjustDisplayArrows();
-}
-
-void MI_PowerupSelection::AdjustDisplayArrows()
-{
-    if (iIndex > iTopStop)
-        miUpArrow->setVisible(true);
-    else
-        miUpArrow->setVisible(false);
-
-    if (iIndex < iBottomStop)
-        miDownArrow->setVisible(true);
-    else
-        miDownArrow->setVisible(false);
+    static std::string title;
+    title = mMenu->InDialog() ? mMenu->Title() : "Item Selection";
+    return &title;
 }

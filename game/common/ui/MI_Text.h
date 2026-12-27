@@ -13,6 +13,7 @@ public:
 
     void SetText(std::string text);
     void Draw() override;
+    const std::string& Text() const { return szText; }
 
 private:
     std::string szText;
@@ -27,4 +28,5 @@ public:
     MI_HeaderText(std::string text, short x, short y)
         : MI_Text(std::move(text), x, y, 0, true, TextAlign::CENTER)
     {}
+    const std::string* Title() const override { return &Text(); }
 };

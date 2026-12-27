@@ -11,23 +11,11 @@ extern short LookupTeamID(short id);
 
 MI_MapFilterScroll::MI_MapFilterScroll(gfxSprite* nspr, short x, short y, short width, short numlines)
     : UI_Control(x, y)
-    , spr(nspr)
-    , iNumLines(numlines)
-    , iWidth(width)
-    , iTopStop((iNumLines - 1) / 2)
 {}
 
 void MI_MapFilterScroll::Add(std::string name, short icon)
 {
-    MFS_ListItem * item = new MFS_ListItem(name, icon, false);
-    items.push_back(item);
-
-    if (items.size() >= 1) {
-        current = items.begin();
-        iIndex = 0;
-    }
-
-    iBottomStop = items.size() - iNumLines + iTopStop;
+    items.push_back(new MFS_ListItem(std::move(name), icon, false));
 }
 
 MenuCodeEnum MI_MapFilterScroll::Modify(bool modify)
@@ -36,8 +24,53 @@ MenuCodeEnum MI_MapFilterScroll::Modify(bool modify)
     return MENU_CODE_MODIFY_ACCEPTED;
 }
 
+static const std::string filtersTitle = "Map Filters";
+const std::string* MI_MapFilterScroll::Title() const
+{
+    return &filtersTitle;
+}
+
+const char* MI_MapFilterScroll::Hint() const
+{
+    return iIndex >= NUM_AUTO_FILTERS ? "A  On, off     X  Edit" : "A  On, off     B  Done";
+}
+
+void MI_MapFilterScroll::Cells(std::vector<UI_Cell>& cells)
+{
+    for (size_t i = 0; i < items.size(); i++) {
+        UI_Cell cell;
+        cell.kind = UI_Cell::Toggle;
+        cell.control = this;
+        cell.part = i;
+        cell.selected = i == iIndex;
+        cell.on = items[i]->fSelected;
+        cell.icon = ICON_FILTER + items[i]->iIcon;
+        cell.label = items[i]->sName;
+        cells.push_back(std::move(cell));
+    }
+}
+
+void MI_MapFilterScroll::Switch()
+{
+    items[iIndex]->fSelected = !items[iIndex]->fSelected;
+    game_values.pfFilters[iIndex] = !game_values.pfFilters[iIndex];
+}
+
 MenuCodeEnum MI_MapFilterScroll::SendInput(CPlayerInput* playerInput)
 {
+    for (const CPlayerInput::Tap& tap : playerInput->taps) {
+        if (!tap.fPressed || (iControllingTeam != -1 && (tap.iPlayer < 0 || iControllingTeam != LookupTeamID(tap.iPlayer))))
+            continue;
+        if (tap.iAction == CPlayerInput::TAP_BACK)
+            return MENU_CODE_MAP_FILTER_EXIT;
+        if (tap.iCell < items.size()) {
+            iIndex = tap.iCell;
+            if (tap.iAction == CPlayerInput::TAP_CELL)
+                Switch();
+        }
+        return MENU_CODE_NONE;
+    }
+
     for (int iPlayer = 0; iPlayer < 4; iPlayer++) {
         //Only allow the controlling team to control the menu (if there is one)
         if (iControllingTeam != -1) {
@@ -45,129 +78,23 @@ MenuCodeEnum MI_MapFilterScroll::SendInput(CPlayerInput* playerInput)
                 continue;
         }
 
-        if (playerInput->outputControls[iPlayer].menu_down.fPressed) {
-            MoveNext();
-            return MENU_CODE_NONE;
-        }
-
-        if (playerInput->outputControls[iPlayer].menu_up.fPressed) {
-            MovePrev();
-            return MENU_CODE_NONE;
-        }
-
-        if (playerInput->outputControls[iPlayer].menu_left.fPressed) {
-            iSelectedColumn = 0;
-            return MENU_CODE_NONE;
-        }
-
-        if (playerInput->outputControls[iPlayer].menu_right.fPressed) {
-            if (iIndex >= NUM_AUTO_FILTERS)
-                iSelectedColumn = 1;
-
-            return MENU_CODE_NONE;
-        }
-
-        if (playerInput->outputControls[iPlayer].menu_select.fPressed) {
-            //If the left column is selected, then turn that filter on/off
-            if (iSelectedColumn == 0) {
-                items[iIndex]->fSelected = !items[iIndex]->fSelected;
-                game_values.pfFilters[iIndex] = !game_values.pfFilters[iIndex];
-            } else { //otherwise if the right is selected, go into the details of that filter
-                game_values.selectedmapfilter = iIndex;
-                return MENU_CODE_TO_MAP_FILTER_EDIT;
-            }
-
-            return MENU_CODE_NONE;
-        }
-
-
-        if (playerInput->outputControls[iPlayer].menu_cancel.fPressed) {
+        const COutputControl& keys = playerInput->outputControls[iPlayer];
+        const int iCount = items.size();
+        if (keys.menu_down.fPressed)
+            iIndex = (iIndex + 1) % iCount;
+        else if (keys.menu_up.fPressed)
+            iIndex = (iIndex + iCount - 1) % iCount;
+        else if (keys.menu_left.fPressed || keys.menu_right.fPressed || keys.menu_select.fPressed)
+            Switch();
+        else if (keys.menu_random.fPressed && iIndex >= NUM_AUTO_FILTERS) {
+            game_values.selectedmapfilter = iIndex;
+            return MENU_CODE_TO_MAP_FILTER_EDIT;
+        } else if (keys.menu_cancel.fPressed)
             return MENU_CODE_MAP_FILTER_EXIT;
-        }
+        else
+            continue;
+        return MENU_CODE_NONE;
     }
 
     return MENU_CODE_NONE;
-}
-
-
-void MI_MapFilterScroll::Update()
-{}
-
-void MI_MapFilterScroll::Draw()
-{
-    if (!m_visible)
-        return;
-
-           //Draw the background for the map preview
-    rm->menu_dialog.draw(m_pos.x, m_pos.y, {0, 0, iWidth - 16, iNumLines * 32 + 32});
-    rm->menu_dialog.draw(m_pos.x + iWidth - 16, m_pos.y, {496, 0, 16, iNumLines * 32 + 32});
-    rm->menu_dialog.draw(m_pos.x, m_pos.y + iNumLines * 32 + 32, {0, 464, iWidth - 16, 16});
-    rm->menu_dialog.draw(m_pos.x + iWidth - 16, m_pos.y + iNumLines * 32 + 32, {496, 464, 16, 16});
-
-    rm->menu_font_large.drawCentered(m_pos.x + (iWidth >> 1), m_pos.y + 5, "Map Filters");
-
-           //Draw each filter field
-    for (short iLine = 0; iLine < iNumLines && (unsigned short)iLine < items.size(); iLine++) {
-        if (iOffset + iLine >= NUM_AUTO_FILTERS) {
-            short iHalfLineWidth = (iWidth - 64) >> 1;
-            short iLineWidth = iWidth - 64;
-
-            spr->draw(m_pos.x + 16, m_pos.y + 32 + iLine * 32, {0, (iSelectedLine == iLine  && iSelectedColumn == 0 ? 32 : 0), iHalfLineWidth, 32});
-            spr->draw(m_pos.x + 16 + iHalfLineWidth, m_pos.y + 32 + iLine * 32, {512 - iLineWidth + iHalfLineWidth, (iSelectedLine == iLine && iSelectedColumn == 0 ? 32 : 0), iLineWidth - iHalfLineWidth, 32});
-
-            rm->menu_map_filter.draw(m_pos.x + iWidth - 48, m_pos.y + 32 + iLine * 32, {48, (iSelectedLine == iLine && iSelectedColumn == 1 ? 32 : 0), 32, 32});
-        } else {
-            short iHalfLineWidth = (iWidth - 32) >> 1;
-            short iLineWidth = iWidth - 32;
-            spr->draw(m_pos.x + 16, m_pos.y + 32 + iLine * 32, {0, (iSelectedLine == iLine && iSelectedColumn == 0 ? 32 : 0), iHalfLineWidth, 32});
-            spr->draw(m_pos.x + 16 + iHalfLineWidth, m_pos.y + 32 + iLine * 32, {512 - iLineWidth + iHalfLineWidth, (iSelectedLine == iLine && iSelectedColumn == 0 ? 32 : 0), iLineWidth - iHalfLineWidth, 32});
-        }
-
-        if (items[iOffset + iLine]->fSelected)
-            rm->menu_map_filter.draw(m_pos.x + 24, m_pos.y + 32 + iLine * 32 + 4, {24, 0, 24, 24});
-
-        rm->menu_font_large.drawChopRight(m_pos.x + 52, m_pos.y + 5 + iLine * 32 + 32, iWidth - 104, items[iOffset + iLine]->sName.c_str());
-        rm->spr_map_filter_icons.draw(m_pos.x + 28, m_pos.y + 32 + iLine * 32 + 8, {items[iOffset + iLine]->iIcon % 10 * 16, items[iOffset + iLine]->iIcon / 10 * 16, 16, 16});
-    }
-}
-
-bool MI_MapFilterScroll::MoveNext()
-{
-    if (items.empty())
-        return false;
-
-    if (iIndex == items.size() - 1)
-        return false;
-
-    iIndex++;
-    current++;
-
-    if (iIndex > iTopStop && iIndex <= iBottomStop)
-        iOffset++;
-    else
-        iSelectedLine++;
-
-    return true;
-}
-
-bool MI_MapFilterScroll::MovePrev()
-{
-    if (items.empty())
-        return false;
-
-    if (iIndex == 0)
-        return false;
-
-    iIndex--;
-    current--;
-
-    if (iIndex >= iTopStop && iIndex < iBottomStop)
-        iOffset--;
-    else
-        iSelectedLine--;
-
-    if (iIndex < NUM_AUTO_FILTERS)
-        iSelectedColumn = 0;
-
-    return true;
 }

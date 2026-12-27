@@ -12,20 +12,11 @@ extern CResourceManager* rm;
  * MI_FrenzyModeOptions Class
  **************************************/
 
-//Rearrange display of powerups
-short iFrenzyCardPositionMap[NUMFRENZYCARDS] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18};
 
 MI_FrenzyModeOptions::MI_FrenzyModeOptions(short x, short y, short width, short numlines) :
     UI_Control(x, y)
 {
-    iWidth = width;
-    iNumLines = numlines;
-
-    iIndex = 0;
-    iOffset = 0;
-
-    iTopStop = ((iNumLines - 1) >> 1) + 3;  // Plus 3 for the 3 fields at the top
-    iBottomStop = ((NUMFRENZYCARDS + 1) >> 1) - iNumLines + iTopStop;
+    ShowOnTop();
 
     mMenu = new UI_Menu();
 
@@ -87,9 +78,6 @@ MI_FrenzyModeOptions::MI_FrenzyModeOptions(short x, short y, short width, short 
     miBackButton = new MI_Button(&rm->spr_selectfield, 544, 432, "Back", 80, TextAlign::CENTER);
     miBackButton->SetCode(MENU_CODE_BACK_TO_GAME_SETUP_MENU_FROM_MODE_SETTINGS);
 
-    miUpArrow = new MI_Image(&rm->menu_verticalarrows, 310, 162, 20, 0, 20, 20, 1, 4, 8);
-    miDownArrow = new MI_Image(&rm->menu_verticalarrows, 310, 402, 0, 0, 20, 20, 1, 4, 8);
-    miUpArrow->setVisible(false);
 
     mMenu->AddControl(miQuantityField, NULL, miRateField, NULL, NULL);
     mMenu->AddControl(miRateField, miQuantityField, miStoredShellsField, NULL, NULL);
@@ -133,11 +121,7 @@ MI_FrenzyModeOptions::MI_FrenzyModeOptions(short x, short y, short width, short 
         }
     }
 
-    //Setup positions and visible powerups
-    SetupPowerupFields();
 
-    mMenu->AddNonControl(miUpArrow);
-    mMenu->AddNonControl(miDownArrow);
 
     mMenu->AddControl(miBackButton, miPowerupSlider[NUMFRENZYCARDS - 1], NULL, miPowerupSlider[NUMFRENZYCARDS - 1], NULL);
 
@@ -150,53 +134,26 @@ MI_FrenzyModeOptions::~MI_FrenzyModeOptions()
     delete mMenu;
 }
 
-void MI_FrenzyModeOptions::SetupPowerupFields()
-{
-    for (short iPowerup = 0; iPowerup < NUMFRENZYCARDS; iPowerup++) {
-        short iPosition = iFrenzyCardPositionMap[iPowerup];
-        MI_PowerupSlider * slider = miPowerupSlider[iPosition];
-
-        if ((iPosition >> 1) < iOffset || (iPosition >> 1) >= iOffset + iNumLines)
-            slider->setVisible(false);
-        else {
-            slider->setVisible(true);
-            slider->SetPosition(m_pos.x + (iPosition % 2) * 295, m_pos.y + 118 + 38 * (iPosition / 2 - iOffset));
-        }
-    }
-}
-
 MenuCodeEnum MI_FrenzyModeOptions::Modify(bool modify)
 {
     mMenu->ResetMenu();
-    iOffset = 0;
-    iIndex = 0;
-    SetupPowerupFields();
-    AdjustDisplayArrows();
-
     fModifying = modify;
     return MENU_CODE_MODIFY_ACCEPTED;
 }
 
 MenuCodeEnum MI_FrenzyModeOptions::SendInput(CPlayerInput * playerInput)
 {
-    UI_Control * prevControl = mMenu->currentFocus();
-
-    MenuCodeEnum ret = mMenu->SendInput(playerInput);
-
-    UI_Control * nextControl = mMenu->currentFocus();
-
+    const MenuCodeEnum ret = mMenu->SendInput(playerInput);
     if (MENU_CODE_CANCEL_INPUT == ret) {
         fModifying = false;
         return MENU_CODE_UNSELECT_ITEM;
-    } else if (MENU_CODE_NEIGHBOR_UP == ret) {
-        if (prevControl != miBackButton)
-            MovePrev();
-    } else if (MENU_CODE_NEIGHBOR_DOWN == ret) {
-        if (nextControl != miBackButton || prevControl == miPowerupSlider[NUMFRENZYCARDS - 2])
-            MoveNext();
     }
-
     return ret;
+}
+
+void MI_FrenzyModeOptions::Cells(std::vector<UI_Cell>& cells)
+{
+    mMenu->Cells(cells);
 }
 
 void MI_FrenzyModeOptions::Update()
@@ -212,30 +169,6 @@ void MI_FrenzyModeOptions::Draw()
     mMenu->Draw();
 }
 
-void MI_FrenzyModeOptions::MoveNext()
-{
-    iIndex++;
-
-    if (iIndex > iTopStop && iIndex <= iBottomStop) {
-        iOffset++;
-        SetupPowerupFields();
-    }
-
-    AdjustDisplayArrows();
-}
-
-void MI_FrenzyModeOptions::MovePrev()
-{
-    iIndex--;
-
-    if (iIndex >= iTopStop && iIndex < iBottomStop) {
-        iOffset--;
-        SetupPowerupFields();
-    }
-
-    AdjustDisplayArrows();
-}
-
 void MI_FrenzyModeOptions::SetRandomGameModeSettings()
 {
     game_values.gamemodesettings.frenzy.quantity = miQuantityField->randomValue();
@@ -244,58 +177,6 @@ void MI_FrenzyModeOptions::SetRandomGameModeSettings()
 
     for (short iPowerup = 0; iPowerup < NUMFRENZYCARDS; iPowerup++)
         game_values.gamemodesettings.frenzy.powerupweight[iPowerup] = miPowerupSlider[iPowerup]->randomValue();
-}
-
-void MI_FrenzyModeOptions::AdjustDisplayArrows()
-{
-    if (iIndex > iTopStop)
-        miUpArrow->setVisible(true);
-    else
-        miUpArrow->setVisible(false);
-
-    if (iIndex < iBottomStop)
-        miDownArrow->setVisible(true);
-    else
-        miDownArrow->setVisible(false);
-}
-
-MenuCodeEnum MI_FrenzyModeOptions::MouseClick(short iMouseX, short iMouseY)
-{
-    if (fDisable)
-        return MENU_CODE_NONE;
-
-    //Loop through all controls to see if one was clicked on
-    MenuCodeEnum ret = mMenu->MouseClick(iMouseX, iMouseY);
-
-    if (ret == MENU_CODE_BACK_TO_GAME_SETUP_MENU_FROM_MODE_SETTINGS)
-        return ret;
-
-    for (short iPowerup = 0; iPowerup < NUMFRENZYCARDS; iPowerup++) {
-        MI_PowerupSlider * slider = miPowerupSlider[iPowerup];
-
-        if (slider == mMenu->currentFocus()) {
-            iIndex = (iPowerup >> 1) + 3;
-
-            if (iIndex <= iTopStop)
-                iOffset = 0;
-            else if (iIndex >= iBottomStop)
-                iOffset = iBottomStop - iTopStop;
-            else
-                iOffset = iIndex - iTopStop;
-
-            SetupPowerupFields();
-            AdjustDisplayArrows();
-
-            return ret;
-        }
-    }
-
-    iOffset = 0;
-    iIndex = 0;
-    SetupPowerupFields();
-    AdjustDisplayArrows();
-
-    return ret;
 }
 
 void MI_FrenzyModeOptions::Refresh()
