@@ -1,0 +1,34 @@
+# build products
+*.elf
+*.nds
+build/
+builds/
+*.o
+__pycache__/
+
+# reference checkout of upstream SMW (nested git repository)
+smw-upstream/
+
+# local emulator copies and their files
+emulators/
+melonDS_5.exe
+melonDS.toml
+dldi.bin
+dldi.bin.idx
+rtc.bin
+smoke-shots/
+
+# backups and archives
+_backups/
+artifacts/
+*.zip
+
+# editors, local agent tooling
+.vscode/
+.idea/
+*.swp
+node_modules/
+.agents/
+package.json
+package-lock.json
+bun.lock
