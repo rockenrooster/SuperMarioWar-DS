@@ -1,24 +1,27 @@
 # Testing on a real DS
 
 The game has only run in the emulator. These are the things an emulator cannot settle.
-Copy `SuperMarioWar.nds` to the flashcart of each console. Both need the same file.
+Copy `SuperMarioWar.nds` (43 MB) to the flashcart of each console. Both need the same file.
+Start it with a loader that passes the ROM's path, such as TWiLight Menu++ or hbmenu.
 
 ## One console
 
-1. It boots to the title, with a picture on both screens and music.
-2. **1 Player > Fight!**: play a match to the end. Watch for flicker, wrong colours,
-   stutter, and sound that crackles or stops after a minute or two.
-3. Leave the console on the menu for three minutes: the menu music repeats after 2:33.
-4. Close and open the lid during a match.
-5. Tap the menus with the stylus.
+1. It boots to the title, with a picture on both screens, and music in the menu. A message
+   "The game's data is missing" means that the loader passed no path.
+2. **Go!** starts a quick game. Watch for flicker, wrong or missing pictures, stutter, and
+   sound that crackles, stops or repeats.
+3. **Start**, **Match: World**: walk to a stage and play it.
+4. How long do the start, and the start of a match, take?
+5. Change something under **Options**, switch off, start again: is it still changed?
+6. Close and open the lid during a match.
+7. Two players on one console: left half and right half (the lower screen shows the buttons).
 
 ## Two consoles
 
-1. DS 1: **Wireless: open a room**. DS 2: **Wireless: join a room**. Both should show the
-   room within a few seconds. No access point is involved.
-2. DS 2 chooses **Ready**, DS 1 **Start the match**.
-3. Play several matches in a row. Note how far apart the consoles are, and any
-   "Waiting for the other DS...", "Lost step with the other DS." or "The other player is gone."
-4. Switch DS 2 off during a match. DS 1 should say that the player is gone within ten seconds.
+1. Both: **Multiplayer**. One: **Open a room**, the other: **Join a room**. Within a few
+   seconds both start at the main menu again, now linked: both see and control the same menus.
+2. Play a few matches with one, then with two players on each console. Note how far apart the
+   consoles are, and any message.
+3. Switch one off during a match. The other should say that the player is gone within ten seconds.
 
-Report the DS models, the flashcart, what you saw, and a photo of any message.
+Report the DS models, the flashcart and loader, what you saw, and a photo of any message.

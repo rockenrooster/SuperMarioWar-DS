@@ -1,8 +1,23 @@
 # Local wireless
 
-Two consoles, the same ROM, no access point. One hosts, one joins, and both run
-the same 60 Hz simulation in input-delay lockstep. This replaces the dswifi/UDP
-code.
+Two consoles, the same ROM, no access point. One hosts, one joins. Then both run the
+whole program, menus included, in input-delay lockstep: a frame runs when the buttons of
+both consoles for it are there.
+
+`src/ds/Room.cpp` uses the protocol below like this:
+
+1. When the consoles are linked, the host starts the protocol's "match". It lasts until
+   somebody leaves; the game's own matches and menus all happen inside of it.
+2. The first ticks carry the host's settings instead of buttons: a length, then the bytes
+   that differ from the original's settings, as place and value.
+3. Both call `game_reset(settings, seed)` in the same tick. It puts everything back that a
+   session can change (`tests/run.py` compares it with a fresh start).
+4. From then on each console's buttons go to its own players: the first human player to the
+   first console, the second to the second, the third and fourth to their other halves.
+5. The digest of the game's state after every tick goes to `report()`.
+
+"Multiplayer" in the linked main menu, a lost peer or a difference ends the session. Each
+console restarts with its own settings.
 
 | Piece | Where |
 | --- | --- |
@@ -11,7 +26,8 @@ code.
 | ARM9 side of the radio | `src/net/Link.hpp`, `Link.cpp`, `LinkShared.h` |
 | ARM7 program with the radio | `src/arm7/`, built by `mk/arm7.mk` |
 | Desktop protocol test | `make -f tests/net_host/Makefile` |
-| Two-console test | `make -C tests/net_rom`, then `python tools/emu/net_test.py` |
+| Two consoles, protocol only | `make -C tests/net_rom`, then `python tools/emu/net_test.py` |
+| Two consoles, the game | `python tools/emu/wireless_test.py` |
 
 ## Radio
 
@@ -106,7 +122,8 @@ peer that restarted and looks for a room again gives Lost within a second or two
   `exchange()` returns false: Lost, Desync or Linked end the match.
 - Show "waiting" only after some false frames in a row (20, say): single ones are
   pacing and ordinary jitter.
-- The simulation must depend on nothing but the seed, the options and `in[]`.
+- The game must depend on nothing but the seed, the settings and `in[]`: not on time, on
+  sound, on addresses in memory or on memory that was never written.
 - `start()` blocks for some tens of milliseconds and `stop()` for about 1/5 s.
 
 ## What is proven

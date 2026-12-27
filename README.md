@@ -1,19 +1,19 @@
 <h1 align="center">Super Mario War DS</h1>
 
 <p align="center">
-  <img src="docs/pictures/match.gif" alt="Toad and Luigi fighting on Mr. Island" width="512">
+  <img src="docs/pictures/match.gif" alt="Four players fighting" width="512">
 </p>
 
 <p align="center">
   <b>Stomp your friends, on the Nintendo DS.</b><br>
   A port of the fan-made deathmatch game <a href="https://github.com/mmatyas/supermariowar">Super Mario War</a>:
-  one player against the computer,<br>two players on one DS, or two consoles over local wireless.
+  up to four players, computer players included,<br>on one DS or on two over local wireless.
 </p>
 
 <p align="center">
   <img alt="Runs on Nintendo DS and melonDS" src="https://img.shields.io/badge/runs_on-Nintendo_DS_%7C_melonDS-e60012">
-  <img alt="1 or 2 players" src="https://img.shields.io/badge/players-1--2,_wireless-2f80ed">
-  <img alt="16 characters" src="https://img.shields.io/badge/characters-16-f39c12">
+  <img alt="1 to 4 players" src="https://img.shields.io/badge/players-1--4,_wireless-2f80ed">
+  <img alt="110 characters" src="https://img.shields.io/badge/characters-110-f39c12">
   <img alt="GPL-2.0 licence" src="https://img.shields.io/badge/licence-GPL--2.0-3c9d5d">
 </p>
 
@@ -30,23 +30,22 @@
 
 ## The game
 
-Jump on the other player's head. Whoever runs out of lives first loses. Mind the
-piranha plants, ride the moving platform, and use the two linked pipes to get behind
-somebody. The arena joins up left and right.
+Jump on the other players' heads. This is the original game's own code, running on the DS,
+with its content:
 
-- **Three ways to play:** against the computer (Easy to Expert), two players sharing
-  one DS, or two consoles over wireless.
-- **16 characters:** Mario, Luigi, Wario, Toad, Peach, Yoshi, DK, Bowser, Boo, Shy Guy,
-  Link, Samus, Kirby, Mega Man, Pikachu and Sonic.
-- **The real thing:** movement, stomps and collisions are ported from the original
-  game's source, with its own art, sounds and music.
-- **Smooth:** the emulator runs it at a steady 60 frames a second.
+- **All 22 game modes,** from Classic, Coins and Capture the Flag to King of the Hill,
+  Survival and Boxes, plus the boss fights and the other minigames.
+- **All maps:** 290 to choose from, with map filters, and those of the worlds.
+- **Worlds, tours and tournaments,** with the bonus houses and the bonus wheel.
+- **110 characters,** four teams, and computer players in five strengths.
+- **Every item, block, enemy and hazard,** both graphics packs, all music and sounds.
+- **Smooth:** 60 frames a second in the emulator, on every map.
 
 <table>
   <tr>
-    <td align="center"><img src="docs/pictures/setup.png" alt="Choosing characters, lives and level" width="256"><br><sub>Pick characters, lives and level</sub></td>
-    <td align="center"><img src="docs/pictures/duel.png" alt="Two players on one DS" width="256"><br><sub>Two players on one DS</sub></td>
-    <td align="center"><img src="docs/pictures/wireless.png" alt="A wireless room" width="256"><br><sub>A wireless room</sub></td>
+    <td align="center"><img src="docs/pictures/world.png" alt="A world map" width="256"><br><sub>Worlds</sub></td>
+    <td align="center"><img src="docs/pictures/share.png" alt="Two players choose their characters on one DS" width="256"><br><sub>Two players on one DS</sub></td>
+    <td align="center"><img src="docs/pictures/modes.png" alt="A match of Tag" width="256"><br><sub>One of 22 modes: Tag</sub></td>
   </tr>
 </table>
 
@@ -57,26 +56,28 @@ DS flashcart, or open it in [melonDS](https://melonds.kuribo64.net/).
 
 ## Controls
 
-| | One player, or wireless | Two on one DS: left side | Two on one DS: right side |
+| | One player on this DS | Two: left side | Two: right side |
 | --- | --- | --- | --- |
 | **Move** | D-pad | D-pad left, right | Y, A |
 | **Jump** | A or B | D-pad up | X |
-| **Run** | hold X, Y, L or R | hold L | hold R |
+| **Run, pick up, throw** | hold X or Y | hold L | hold R |
 | **Drop down, enter a pipe** | D-pad down | D-pad down | B |
-| **Pause** | START | START | START |
+| **Use the stored item** | L or R | SELECT | START |
+| **Pause** | START | touch the lower screen's left half | the same |
+| **Leave the match** | SELECT | touch its right half | the same |
 
-Hold the button for a higher jump. A running jump goes higher still. The menus also work
-with the stylus.
+The lower screen shows the buttons for where you are. You can change them under **Controls**.
+Hold the button for a higher jump. A running jump goes higher still.
 
 ## Play over wireless
 
-Each player needs a DS and the same version of the ROM. There is no access point,
-internet or setup involved.
+Two consoles with the same version of the ROM. Each can have one or two players, and
+computer players fill up the rest. There is no access point, internet or setup involved.
 
-1. One player chooses **Wireless: open a room**.
-2. The other chooses **Wireless: join a room**, then **Ready**.
-3. The first player chooses **Start the match**. After a match you are both back in the
-   room for another.
+1. Both choose **Multiplayer** in the main menu.
+2. One chooses **Open a room**, the other **Join a room**.
+3. Both consoles start again at the main menu, now linked: everything you choose happens on
+   both. The first console's settings count.
 
 To try it on a PC, open a second window in melonDS with **System > Multiplayer > Launch
 new instance** and load the ROM in both.
@@ -84,40 +85,43 @@ new instance** and load the ROM in both.
 ## Build it yourself
 
 You need [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the NDS tools
-(devkitARM, calico and libnds). On Windows:
+(devkitARM, calico, libnds and libfat). To convert the original's data you also need git,
+Python 3 with Pillow, numpy and lz4, ffmpeg, and g++ and make for Windows. Then:
 
 ```powershell
 .\build.ps1
 ```
 
-Elsewhere, set `DEVKITPRO` and `DEVKITARM` and run `make`. Both write
-`SuperMarioWar.nds`. The converted art and sound are in the repository. To convert them
-again, run `python tools/assets/build.py` (Python 3 with Pillow and numpy, and ffmpeg).
+The first time, this downloads the original game (code and data) into `smw-upstream` and
+converts it, which takes a few minutes. The result is `SuperMarioWar.nds`.
 
 <details>
 <summary><b>How the source is laid out</b></summary>
 
 | Folder | What it holds |
 | --- | --- |
-| `src/sim` | The match: a fixed-point port of the original's rules, without any hardware calls |
-| `src/app` | Menus, match loop, drawing, computer player |
-| `src/hw` | Screens, sprites, text, sound |
+| `game` | The original's source, with small changes for the DS |
+| `src/plat` | What the game needs from outside: files, drawing, sound, buttons |
+| `src/ds` | That on the DS: both screens, sound, card, wireless room |
+| `src/host` | That on a PC, for the tests and for drawing the maps in advance |
 | `src/net`, `src/arm7` | Local wireless ([how it works](docs/netcode/wireless.md)) |
-| `assets/upstream-selected` | The original's files that this port uses |
-| `gen` | The same files converted for the DS |
 | `tests`, `tools` | Tests, asset converter, emulator scripts |
+
+[docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md) explains the parts.
 
 </details>
 
 <details>
 <summary><b>Tests</b></summary>
 
-`sh tools/test.sh` checks the rules and the wireless protocol on the PC. It needs a desktop
-g++.
+`python tests/run.py` plays every map and random menu sessions on the PC, with memory and
+undefined behaviour checks (needs clang), and tests the wireless protocol.
 
-`python tools/emu/game_test.py` and `python tools/emu/wireless_test.py` play the ROM with
-real key presses in one and two emulated consoles. They run on Windows and expect two
-custom melonDS builds in `emulators/melonds` and `emulators/melonds-mp`. The first is the
+These run the ROM on Windows in emulated consoles, and compare it with the PC build:
+`maps_test.py` (all maps), `long_test.py`, `menus_test.py`, `share_test.py`, `save_test.py` and
+`wireless_test.py` in
+`tools/emu`. They expect two custom melonDS builds in `emulators/melonds` and
+`emulators/melonds-mp`. The first is the
 [Smash 64 DS port's build](https://github.com/rockenrooster/Smash64DS_Port/releases/tag/melonds-aa8850cb);
 the two-console one is not published yet.
 
@@ -127,15 +131,14 @@ the two-console one is not published yet.
 
 ## What it leaves out
 
-The original has more than twenty modes, power-ups and hundreds of maps for up to four players.
-This port is one map (Mr. Island), two players and the "Classic" mode. That map has no
-item blocks, so there are no power-ups.
+The level and world editors, and internet play, which local wireless replaces. Four people
+need two consoles. [docs/STATUS.md](docs/STATUS.md) has the details and the small differences.
 
 ## Credits
 
 - **[Super Mario War](https://github.com/mmatyas/supermariowar)** by Florian Hufsky, Two52,
   Mátyás Mustoha and many contributors: the game, its rules, art, sounds and music. The
-  Mr. Island map is by MrMister.
+  maps carry their authors' names.
 - **[devkitPro](https://devkitpro.org)**, calico and libnds by fincs, WinterMute and others.
 - **[melonDS](https://melonds.kuribo64.net/)** by Arisotura and contributors.
 - The wireless radio code comes from the [Smash 64 DS port](https://github.com/rockenrooster/Smash64DS_Port).

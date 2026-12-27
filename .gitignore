@@ -6,7 +6,7 @@ builds/
 *.o
 __pycache__/
 
-# reference checkout of upstream SMW (nested git repository)
+# the original game, code and data, from tools/assets/fetch.py (nested git repositories)
 smw-upstream/
 
 # local emulator copies and their files

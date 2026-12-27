@@ -175,9 +175,11 @@ class Gdb:
         return out
 
     def write(self, addr, data):
-        r = self.cmd(f"M{addr:x},{len(data):x}:{data.hex()}")
-        if r != "OK":
-            raise IOError(f"write {addr:#x}: {r}")
+        for i in range(0, len(data), 256):             # the stub drops longer packets
+            part = data[i:i + 256]
+            r = self.cmd(f"M{addr + i:x},{len(part):x}:{part.hex()}")
+            if r != "OK":
+                raise IOError(f"write {addr + i:#x}: {r}")
 
     def regs(self):
         raw = bytes.fromhex(self.cmd("g")[:17 * 8])
@@ -227,6 +229,8 @@ class Console:
         dc = u32.GetDC(self.hwnd)
         mem, bmp = g32.CreateCompatibleDC(dc), g32.CreateCompatibleBitmap(dc, w, h)
         old = g32.SelectObject(mem, bmp)
+        u32.PrintWindow(self.hwnd, mem, 3)       # the first call may bring an older picture
+        time.sleep(0.1)
         u32.PrintWindow(self.hwnd, mem, 3)
         g32.SelectObject(mem, old)
         head = struct.pack("<IiiHHIIiiII", 40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
@@ -282,6 +286,17 @@ def free_ports(port, consoles):
             port += 100
 
 
+def die_with_us(proc):
+    """The emulator ends with this Python process, however that ends (a Windows job object)."""
+    k32.CreateJobObjectW.restype = W.HANDLE
+    job = k32.CreateJobObjectW(None, None)
+    info = C.create_string_buffer(144)                 # JOBOBJECT_EXTENDED_LIMIT_INFORMATION, 64-bit
+    struct.pack_into("<I", info, 16, 0x2000)           # LimitFlags: KILL_ON_JOB_CLOSE
+    k32.SetInformationJobObject(W.HANDLE(job), 9, info, 144)
+    k32.AssignProcessToJobObject(W.HANDLE(job), W.HANDLE(int(proc._handle)))
+    return job
+
+
 class Emu:
     """`with Emu(rom) as e: e[0].tap("A")` -- always stops the emulator it started."""
     def __init__(self, rom=None, consoles=1, gdb_port=4700, limit_fps=True, fps=60.0):
@@ -311,6 +326,7 @@ class Emu:
         si = subprocess.STARTUPINFO(dwFlags=subprocess.STARTF_USESHOWWINDOW, wShowWindow=7)
         self.proc = subprocess.Popen([str(local), str(self.rom)], cwd=run, env=env, startupinfo=si,
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.job = die_with_us(self.proc)
         try:
             wins = self._windows()
             for i, h in enumerate(wins):

@@ -1,0 +1,46 @@
+// A small stand-in for <filesystem>: '/'-separated paths inside the game's data
+// pack (plat/Files.hpp). It shadows the standard header, which would add about
+// 200 KB of code on the DS.
+#pragma once
+#include <functional>
+#include <string>
+#include <string_view>
+#include <utility>
+
+namespace std::filesystem {
+class path {
+public:
+    path() = default;
+    path(std::string s) : s_(std::move(s)) {}
+    path(std::string_view s) : s_(s) {}
+    path(const char* s) : s_(s) {}
+
+    path& operator/=(const path& o) {
+        if (!s_.empty() && s_.back() != '/') s_ += '/';
+        s_ += o.s_;
+        return *this;
+    }
+    friend path operator/(path a, const path& b) { a /= b; return a; }
+
+    const std::string& string() const { return s_; }
+    const std::string& generic_string() const { return s_; }
+    const char* c_str() const { return s_.c_str(); }
+    bool empty() const { return s_.empty(); }
+    path filename() const {
+        const size_t p = s_.find_last_of('/');
+        return p == std::string::npos ? *this : path(s_.substr(p + 1));
+    }
+    path extension() const {
+        const path f = filename();
+        const size_t p = f.s_.find_last_of('.');
+        return p == std::string::npos ? path() : path(f.s_.substr(p));
+    }
+    friend bool operator==(const path& a, const path& b) { return a.s_ == b.s_; }
+    friend bool operator<(const path& a, const path& b) { return a.s_ < b.s_; }
+
+private:
+    std::string s_;
+};
+bool exists(const path& p);
+bool is_directory(const path& p);
+}

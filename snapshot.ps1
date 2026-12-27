@@ -18,7 +18,7 @@ $zipPath = Join-Path $outDir "$snapshotName.zip"
 
 & $sevenZip a -tzip $zipPath `
     (Join-Path $root "src") `
-    (Join-Path $root "gen") `
+    (Join-Path $root "game") `
     (Join-Path $root "assets") `
     (Join-Path $root "mk") `
     (Join-Path $root "docs") `

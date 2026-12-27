@@ -1,0 +1,133 @@
+#include "input.h"
+
+#include "GameValues.h"
+#include "GlobalConstants.h"
+#include "plat/Pads.hpp"
+
+extern CGameValues game_values;
+
+CPlayerInput::CPlayerInput()
+{
+    for (int iPlayer = 0; iPlayer < MAX_PLAYERS; iPlayer++) {
+        for (int iKey = 0; iKey < NUM_KEYS; iKey++) {
+			outputControls[iPlayer].keys[iKey].fPressed = false;
+			outputControls[iPlayer].keys[iKey].fDown = false;
+		}
+	}
+
+    iPressedKey = 0;
+}
+
+//Pass in 0 for game and 1 for menu
+//Clear old button pushed states
+void CPlayerInput::ClearPressedKeys(short iGameState)
+{
+    for (int iPlayer = 0; iPlayer < MAX_PLAYERS; iPlayer++) {
+        COutputControl* outputControl = &outputControls[iPlayer];
+        for (int iKey = 0; iKey < NUM_KEYS; iKey++) {
+            outputControl->keys[iKey].fPressed = false;
+        }
+    }
+
+    iPressedKey = 0;
+}
+
+void CPlayerInput::ClearGameActionKeys()
+{
+    for (int iPlayer = 0; iPlayer < MAX_PLAYERS; iPlayer++) {
+		COutputControl * outputControl = &outputControls[iPlayer];
+
+		// 0-3: direction keys, 4: turbo
+        for (int iKey = 5; iKey < NUM_KEYS; iKey++) {
+			outputControl->keys[iKey].fPressed = false;
+			outputControl->keys[iKey].fDown = false;
+		}
+	}
+
+	iPressedKey = 0;
+}
+
+//Clear all button pushed and down states
+//Call this when switching from menu to game
+void CPlayerInput::ResetKeys()
+{
+    for (int iPlayer = 0; iPlayer < MAX_PLAYERS; iPlayer++) {
+        for (int iKey = 0; iKey < NUM_KEYS; iKey++) {
+			outputControls[iPlayer].keys[iKey].fPressed = false;
+			outputControls[iPlayer].keys[iKey].fDown = false;
+		}
+	}
+
+	iPressedKey = 0;
+}
+
+void CPlayerInput::Update(short iGameState)
+{
+    //The human players take turns on the consoles: the first on the first console and so on.
+    //Two players on one console get half of its buttons each.
+    short iHumans[MAX_PLAYERS];
+    int iHumanCount = 0;
+    for (short iPlayer = 0; iPlayer < MAX_PLAYERS; iPlayer++) {
+        if (game_values.playercontrol[iPlayer] == 1)
+            iHumans[iHumanCount++] = iPlayer;
+    }
+    if (iHumanCount == 0 && iGameState == 1)
+        iHumans[iHumanCount++] = 0;
+
+    //As with the original's keyboard events, only a button that goes down counts as pressed,
+    //also when the keys were reset or got another meaning while it was held
+    Uint16 iNewButtons[plat::MAX_CONSOLES];
+    for (int iConsole = 0; iConsole < plat::MAX_CONSOLES; iConsole++) {
+        iNewButtons[iConsole] = plat::pads[iConsole] & ~iOldButtons[iConsole];
+        iOldButtons[iConsole] = plat::pads[iConsole];
+    }
+
+    Uint16 iKeys[MAX_PLAYERS][NUM_KEYS] = {};
+    bool fNew[MAX_PLAYERS][NUM_KEYS] = {};
+    for (int iHuman = 0; iHuman < iHumanCount; iHuman++) {
+        const int iConsole = iHuman % plat::consoles;
+        const int iShare = iHuman / plat::consoles;
+        if (iShare > 1)
+            continue;
+
+        bool fShared = iHuman + plat::consoles < iHumanCount || iShare == 1;
+        if (iGameState == 1 && !fSplitMenu) {
+            if (iShare > 0)
+                continue;
+            fShared = false;
+        }
+
+        const CInputPlayerControl& control = game_values.inputConfiguration[iShare][fShared];
+        for (int iKey = 0; iKey < NUM_KEYS; iKey++) {
+            iKeys[iHumans[iHuman]][iKey] = control.inputGameControls[iGameState].keys[iKey] & plat::pads[iConsole];
+            fNew[iHumans[iHuman]][iKey] = control.inputGameControls[iGameState].keys[iKey] & iNewButtons[iConsole];
+        }
+    }
+
+    //With only computer players, every console may still pause and leave
+    if (iHumanCount == 0) {
+        for (int iConsole = 0; iConsole < plat::consoles; iConsole++) {
+            for (int iKey = 6; iKey < NUM_KEYS; iKey++) {
+                const SDL_Keycode iButtons = game_values.inputConfiguration[0][0].inputGameControls[0].keys[iKey];
+                iKeys[0][iKey] |= iButtons & plat::pads[iConsole];
+                fNew[0][iKey] |= (iButtons & iNewButtons[iConsole]) != 0;
+            }
+        }
+    }
+
+    for (int iPlayer = 0; iPlayer < MAX_PLAYERS; iPlayer++) {
+        for (int iKey = 0; iKey < NUM_KEYS; iKey++) {
+            //The computer sets its own players' keys
+            if (iGameState == 0 && game_values.playercontrol[iPlayer] != 1 && iKey < 6)
+                continue;
+
+            CKeyState& key = outputControls[iPlayer].keys[iKey];
+            if (fNew[iPlayer][iKey] && !key.fDown) {
+                key.fPressed = true;
+                key.fDown = true;
+            }
+            if (iKeys[iPlayer][iKey] == 0)
+                key.fDown = false;
+        }
+    }
+}

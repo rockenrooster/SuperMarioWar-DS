@@ -1,0 +1,1884 @@
+#include "map.h"
+
+#include "IO_Block.h"
+#include "GameValues.h"
+#include "GlobalConstants.h"
+#include "Game.h"
+#include "FileIO.h"
+#include "FileList.h"
+#include "movingplatform.h"
+#include "path.h"
+#include "RandomNumberGenerator.h"
+#include "ResourceManager.h"
+#include "TilesetManager.h"
+#include "Version.h"
+#include "map/MapReader.h"
+
+
+#include <cmath>
+
+#if defined(__APPLE__)
+#include <sys/stat.h>
+#endif
+
+#ifndef __EMSCRIPTEN__
+    inline void smallDelay() { SDL_Delay(10); }
+#else
+    inline void smallDelay() {}
+#endif
+
+
+short g_iCurrentDrawIndex = 0;
+
+extern SDL_Surface* screen;
+extern SDL_Surface* blitdest;
+
+extern CGameValues game_values;
+extern CMap* g_map;
+extern CTilesetManager* g_tilesetmanager;
+extern CResourceManager* rm;
+
+extern GraphicsList* gamegraphicspacklist;
+
+//[Direction][Frame]
+SDL_Rect g_rFlameRects[4][4] = { { {0, 0, 96, 32}, {0, 32, 96, 32}, {0, 64, 96, 32}, {0, 96, 96, 32} },
+    { {96, 0, 96, 32}, {96, 32, 96, 32}, {96, 64, 96, 32}, {96, 96, 96, 32} },
+    { {0, 128, 32, 96}, {32, 128, 32, 96}, {64, 128, 32, 96}, {96, 128, 32, 96} },
+    { {128, 128, 32, 96}, {160, 128, 32, 96}, {192, 128, 32, 96}, {224, 128, 32, 96} }
+};
+
+//[Type][Direction][Frame]
+SDL_Rect g_rPirhanaRects[4][4][4] = {
+    {   { {0, 0, 32, 48}, {32, 0, 32, 48}, {64, 0, 32, 48}, {96, 0, 32, 48} },
+        { {128, 0, 32, 48}, {160, 0, 32, 48}, {192, 0, 32, 48}, {224, 0, 32, 48} },
+        { {304, 0, 48, 32}, {304, 32, 48, 32}, {304, 64, 48, 32}, {304, 96, 48, 32} },
+        { {304, 128, 48, 32}, {304, 160, 48, 32}, {304, 192, 48, 32}, {304, 224, 48, 32} }
+    },
+
+    {   { {0, 48, 32, 48}, {32, 48, 32, 48}, {64, 48, 32, 48}, {96, 48, 32, 48} },
+        { {128, 48, 32, 48}, {160, 48, 32, 48}, {192, 48, 32, 48}, {224, 48, 32, 48} },
+        { {256, 0, 48, 32}, {256, 32, 48, 32}, {256, 64, 48, 32}, {256, 96, 48, 32} },
+        { {256, 128, 48, 32}, {256, 160, 48, 32}, {256, 192, 48, 32}, {256, 224, 48, 32} }
+    },
+
+    {   { {0, 96, 32, 64}, {32, 96, 32, 64}, {0, 0, 0, 0}, {0, 0, 0, 0} },
+        { {64, 96, 32, 64}, {96, 96, 32, 64}, {0, 0, 0, 0}, {0, 0, 0, 0} },
+        { {192, 128, 64, 32}, {192, 160, 64, 32}, {0, 0, 0, 0}, {0, 0, 0, 0} },
+        { {192, 192, 64, 32}, {192, 224, 64, 32}, {0, 0, 0, 0}, {0, 0, 0, 0} }
+    },
+
+    {   { {0, 160, 32, 48}, {32, 160, 32, 48}, {0, 0, 0, 0}, {0, 0, 0, 0} },
+        { {64, 160, 32, 48}, {96, 160, 32, 48}, {0, 0, 0, 0}, {0, 0, 0, 0} },
+        { {144, 128, 48, 32}, {144, 160, 48, 32}, {0, 0, 0, 0}, {0, 0, 0, 0} },
+        { {144, 192, 48, 32}, {144, 224, 48, 32}, {0, 0, 0, 0}, {0, 0, 0, 0} }
+    }
+};
+
+short iPlatformPathDotOffset[3] = {0, 12, 18};
+short iPlatformPathDotSize[3] = {12, 6, 4};
+
+short iFireballHazardSize[3] = {18, 9, 5};
+
+short iStandardOffset[3] = {0, 32, 48};
+float dBulletBillFrequency[3] = {10.0f, 5.0f, 2.5f};
+
+
+namespace {
+int GetScreenWidth(int iSize) {
+    switch (iSize) {
+        case 0: return App::screenWidth;
+        case 1: return App::screenWidth / 2;
+        case 2: return App::screenWidth / 4;
+        default: return 0;
+    }
+}
+
+int GetScreenHeight(int iSize) {
+    switch (iSize) {
+        case 0: return App::screenHeight;
+        case 1: return App::screenHeight / 2;
+        case 2: return App::screenHeight / 4;
+        default: return 0;
+    }
+}
+} // namespace
+
+
+namespace {
+template <class Path> Path* pathCast(MovingPlatformPath* path)
+{
+    constexpr PlatformPathType type =
+        std::is_same_v<Path, StraightPath> ? PlatformPathType::Straight :
+        std::is_same_v<Path, StraightPathContinuous> ? PlatformPathType::StraightContinuous : PlatformPathType::Ellipse;
+    return path->typeId() == type ? static_cast<Path*>(path) : nullptr;
+}
+} // namespace
+
+void DrawMapHazard(const MapHazard& hazard, short iSize, bool fDrawCenter, SDL_Surface* dst)
+{
+    short iSizeShift = 5 - iSize;
+    short iTileSize = 1 << iSizeShift;
+
+    SDL_Rect rDotSrc = {iPlatformPathDotOffset[iSize] + 22, 0, iPlatformPathDotSize[iSize], iPlatformPathDotSize[iSize]}, rDotDst;
+    SDL_Rect rPathSrc = {iStandardOffset[iSize], 12, iTileSize, iTileSize}, rPathDst;
+
+    rPathDst = {hazard.ix << (iSizeShift - 1), hazard.iy << (iSizeShift - 1), iTileSize, iTileSize};
+
+    if (fDrawCenter) {
+        if (hazard.itype <= 1) {
+            rm->spr_platformpath.draw(rPathSrc, dst, rPathDst);
+        }
+    }
+
+    if (hazard.itype == 0) { //fireball string
+        short iNumDots = 16;
+        float dRadius = (float)((hazard.iparam[0] - 1) * 24) / (float)(1 << iSize) + (iPlatformPathDotSize[iSize] >> 1);
+        float dAngle = hazard.dparam[1];
+        for (short iDot = 0; iDot < iNumDots; iDot++) {
+            rDotDst.x = (short)(dRadius * cos(dAngle)) + rPathDst.x + (iTileSize >> 1) - (iPlatformPathDotSize[iSize] >> 1);
+            rDotDst.y = (short)(dRadius * sin(dAngle)) + rPathDst.y + (iTileSize >> 1) - (iPlatformPathDotSize[iSize] >> 1);
+            rDotDst.h = rDotDst.w = iPlatformPathDotSize[iSize];
+
+            rm->spr_platformpath.draw(rDotDst.x, rDotDst.y, {rDotSrc.x, rDotSrc.y, rDotDst.w, rDotDst.h});
+            dAngle += TWO_PI / iNumDots;
+        }
+
+        //Draw the fireball string
+        for (short iFireball = 0; iFireball < hazard.iparam[0]; iFireball++) {
+            short x = (hazard.ix << (iSizeShift - 1)) + (short)((float)(iFireball * (24 >> iSize)) * cos(hazard.dparam[1])) + (iTileSize >> 1) - (iFireballHazardSize[iSize] >> 1);
+            short y = (hazard.iy << (iSizeShift - 1)) + (short)((float)(iFireball * (24 >> iSize)) * sin(hazard.dparam[1])) + (iTileSize >> 1) - (iFireballHazardSize[iSize] >> 1);
+
+            rm->spr_hazard_fireball[iSize].draw(x, y, {0, 0, iFireballHazardSize[iSize], iFireballHazardSize[iSize]});
+        }
+    } else if (hazard.itype == 1) { //rotodisc
+        short iNumDots = 16;
+        float dRadius = (hazard.dparam[2] + (iTileSize >> 1) - (iPlatformPathDotSize[iSize] >> 1)) / (float)(1 << iSize);
+        float dAngle = hazard.dparam[1];
+        for (short iDot = 0; iDot < iNumDots; iDot++) {
+            rDotDst.x = (short)(dRadius * cos(dAngle)) + rPathDst.x + (iTileSize >> 1) - (iPlatformPathDotSize[iSize] >> 1);
+            rDotDst.y = (short)(dRadius * sin(dAngle)) + rPathDst.y + (iTileSize >> 1) - (iPlatformPathDotSize[iSize] >> 1);
+            rDotDst.h = rDotDst.w = iPlatformPathDotSize[iSize];
+
+            rm->spr_platformpath.draw(rDotDst.x, rDotDst.y, {rDotSrc.x, rDotSrc.y, rDotDst.w, rDotDst.h});
+            dAngle += TWO_PI / iNumDots;
+        }
+
+        //Draw the rotodiscs
+        float dSector = TWO_PI / hazard.iparam[0];
+        dAngle = hazard.dparam[1];
+        dRadius = hazard.dparam[2] / (float)(1 << iSize);
+        for (short iRotodisc = 0; iRotodisc < hazard.iparam[0]; iRotodisc++) {
+            short x = rPathDst.x + (short)(dRadius * cos(dAngle));
+            short y = rPathDst.y + (short)(dRadius * sin(dAngle));
+
+            rm->spr_hazard_rotodisc[iSize].draw(x, y, {0, 0, iTileSize, iTileSize});
+
+            dAngle += dSector;
+        }
+    } else if (hazard.itype == 2) { //bullet bill
+        rm->spr_hazard_bulletbill[iSize].draw(rPathDst.x, rPathDst.y, {0, hazard.dparam[0] < 0.0f ? 0 : iTileSize, iTileSize, iTileSize});
+
+        short iBulletPathX = rPathDst.x - iPlatformPathDotSize[iSize];
+        if (hazard.dparam[0] > 0.0f)
+            iBulletPathX = rPathDst.x + iTileSize;
+
+        short iBulletPathSpacing = (short)(hazard.dparam[0] * dBulletBillFrequency[iSize]);
+        while (iBulletPathX >= 0 && iBulletPathX < GetScreenWidth(iSize)) {
+            rDotDst = {iBulletPathX, rPathDst.y + ((iTileSize - iPlatformPathDotSize[iSize]) >> 1), iPlatformPathDotSize[iSize], iPlatformPathDotSize[iSize]};
+            rm->spr_platformpath.draw(rDotSrc, dst, rDotDst);
+
+            iBulletPathX += hazard.iparam[0] < 0.0f ? -iBulletPathSpacing : iBulletPathSpacing;
+        }
+    } else if (hazard.itype == 3) { //flame cannon
+        const SDL_Rect * rect = &g_rFlameRects[hazard.iparam[1]][2];
+
+        short iOffsetX = 0;
+        short iOffsetY = 0;
+
+        if (hazard.iparam[1] == 1) {
+            iOffsetX = -(iTileSize << 1);
+        } else if (hazard.iparam[1] == 2) {
+            iOffsetY = -(iTileSize << 1);
+        }
+
+        rm->spr_hazard_flame[iSize].draw(rPathDst.x + iOffsetX, rPathDst.y + iOffsetY, {rect->x >> iSize, rect->y >> iSize, rect->w >> iSize, rect->h >> iSize});
+    } else if (hazard.itype >= 4 && hazard.itype <= 7) { //pirhana plants
+        const SDL_Rect * rect = &g_rPirhanaRects[hazard.itype - 4][hazard.iparam[1]][0];
+        short iOffsetX = 0;
+        short iOffsetY = 0;
+
+        if (hazard.iparam[1] == 0) {
+            if (hazard.itype == 6)
+                iOffsetY = -iTileSize;
+            else
+                iOffsetY = -(iTileSize >> 1);
+        } else if (hazard.iparam[1] == 2) {
+            if (hazard.itype == 6)
+                iOffsetX = -iTileSize;
+            else
+                iOffsetX = -(iTileSize >> 1);
+        }
+
+        rm->spr_hazard_pirhanaplant[iSize].draw(rPathDst.x + iOffsetX, rPathDst.y + iOffsetY, {rect->x >> iSize, rect->y >> iSize, rect->w >> iSize, rect->h >> iSize});
+    }
+}
+
+void DrawPlatform(
+    PlatformPathType pathtype,
+    const std::vector<TilesetTile>& tiles,
+    short startX, short startY,
+    short endX, short endY,
+    float angle, float radiusX, float radiusY,
+    short iSize, short iPlatformWidth, short iPlatformHeight,
+    bool fDrawPlatform, bool fDrawShadow,
+    SDL_Surface* dst)
+{
+    short iStartX = startX >> iSize;
+    short iStartY = startY >> iSize;
+    short iEndX = endX >> iSize;
+    short iEndY = endY >> iSize;
+
+    float fRadiusX = radiusX / (float)(1 << iSize);
+    float fRadiusY = radiusY / (float)(1 << iSize);
+
+    short iSizeShift = 5 - iSize;
+    int iTileSize = 1 << iSizeShift;
+
+    if (fDrawPlatform) {
+        for (short iPlatformX = 0; iPlatformX < iPlatformWidth; iPlatformX++) {
+            for (short iPlatformY = 0; iPlatformY < iPlatformHeight; iPlatformY++) {
+                const TilesetTile& tile = tiles[iPlatformX * iPlatformHeight + iPlatformY];
+
+                int iDstX = 0;
+                int iDstY = 0;
+
+                if (pathtype == PlatformPathType::Ellipse) {
+                    iDstX = iStartX + (iPlatformX << iSizeShift) + (short)(fRadiusX * cos(angle)) - (iPlatformWidth << (iSizeShift - 1));
+                    iDstY = iStartY + (iPlatformY << iSizeShift) + (short)(fRadiusY * sin(angle)) - (iPlatformHeight << (iSizeShift - 1));
+                } else {
+                    iDstX = iStartX + (iPlatformX << iSizeShift) - (iPlatformWidth << (iSizeShift - 1));
+                    iDstY = iStartY + (iPlatformY << iSizeShift) - (iPlatformHeight << (iSizeShift - 1));
+                }
+
+                SDL_Rect bltrect = {iDstX, iDstY, iTileSize, iTileSize};
+                if (tile.iID >= 0) {
+                    const SDL_Rect srcRect = CTilesetManager::rect(static_cast<DrawSize>(iSize), tile.iCol, tile.iRow);
+                    g_tilesetmanager->tileset(tile.iID)->draw(static_cast<DrawSize>(iSize), srcRect, dst, bltrect);
+                } else if (tile.iID == TILESETANIMATED) {
+                    const SDL_Rect srcRect = CTilesetManager::rect(static_cast<DrawSize>(iSize), tile.iCol * 4, tile.iRow);
+                    rm->spr_tileanimation[iSize].draw(srcRect, dst, bltrect);
+                } else if (tile.iID == TILESETUNKNOWN) {
+                    //Draw unknown tile
+                    const SDL_Rect srcRect = CTilesetManager::rect(static_cast<DrawSize>(iSize), 0, 0);
+                    rm->spr_unknowntile[iSize].draw(srcRect, dst, bltrect);
+                }
+
+                bool fNeedWrap = false;
+                if (iDstX + iTileSize >= GetScreenWidth(iSize)) {
+                    iDstX -= GetScreenWidth(iSize);
+                    fNeedWrap = true;
+                } else if (iDstX < 0) {
+                    iDstX += GetScreenWidth(iSize);
+                    fNeedWrap = true;
+                }
+
+                if (fNeedWrap) {
+                    bltrect.x = iDstX;
+                    bltrect.y = iDstY;
+                    bltrect.w = iTileSize;
+                    bltrect.h = iTileSize;
+
+                    if (tile.iID >= 0) {
+                        const SDL_Rect srcRect = CTilesetManager::rect(static_cast<DrawSize>(iSize), tile.iCol, tile.iRow);
+                        g_tilesetmanager->tileset(tile.iID)->draw(static_cast<DrawSize>(iSize), srcRect, dst, bltrect);
+                    } else if (tile.iID == TILESETANIMATED) {
+                        const SDL_Rect srcRect = CTilesetManager::rect(static_cast<DrawSize>(iSize), tile.iCol * 4, tile.iRow);
+                        rm->spr_tileanimation[iSize].draw(srcRect, dst, bltrect);
+                    } else if (tile.iID == TILESETUNKNOWN) {
+                        const SDL_Rect srcRect = CTilesetManager::rect(static_cast<DrawSize>(iSize), 0, 0);
+                        rm->spr_unknowntile[iSize].draw(srcRect, dst, bltrect);
+                    }
+                }
+            }
+        }
+    }
+
+    SDL_Rect rPathSrc = {iPlatformPathDotOffset[iSize], 0, iPlatformPathDotSize[iSize], iPlatformPathDotSize[iSize]}, rPathDst;
+
+    if (pathtype == PlatformPathType::Straight) {
+        if (fDrawShadow) {
+            for (short iCol = 0; iCol < iPlatformWidth; iCol++) {
+                for (short iRow = 0; iRow < iPlatformHeight; iRow++) {
+                    if (tiles[iCol * iPlatformHeight + iRow].iID != -2)
+                        rm->spr_platformstarttile.draw(iStartX - (iPlatformWidth << (iSizeShift - 1)) + (iCol << iSizeShift), iStartY - (iPlatformHeight << (iSizeShift - 1)) + (iRow << iSizeShift), {0, 0, iTileSize, iTileSize});
+                }
+            }
+
+            for (short iCol = 0; iCol < iPlatformWidth; iCol++) {
+                for (short iRow = 0; iRow < iPlatformHeight; iRow++) {
+                    if (tiles[iCol * iPlatformHeight + iRow].iID != -2)
+                        rm->spr_platformendtile.draw(iEndX - (iPlatformWidth << (iSizeShift - 1)) + (iCol << iSizeShift), iEndY - (iPlatformHeight << (iSizeShift - 1)) + (iRow << iSizeShift), {0, 0, iTileSize, iTileSize});
+                }
+            }
+        }
+
+        //Draw connecting dots
+        float dDiffX = (float)(iEndX - iStartX);
+        float dDiffY = (float)(iEndY - iStartY);
+
+        short iDistance = (short)sqrt(dDiffX * dDiffX + dDiffY * dDiffY);
+
+        short iNumSpots = (iDistance >> iSizeShift);
+        float dIncrementX = dDiffX / (float)iNumSpots;
+        float dIncrementY = dDiffY / (float)iNumSpots;
+
+        float dX = (float)(iStartX) - (float)(iPlatformPathDotSize[iSize] >> 1);
+        float dY = (float)(iStartY) - (float)(iPlatformPathDotSize[iSize] >> 1);
+
+        for (short iSpot = 0; iSpot < iNumSpots + 1; iSpot++) {
+            rPathDst = {(short)dX, (short)dY, iPlatformPathDotSize[iSize], iPlatformPathDotSize[iSize]};
+            rm->spr_platformpath.draw(rPathSrc, dst, rPathDst);
+
+            dX += dIncrementX;
+            dY += dIncrementY;
+        }
+    } else if (pathtype == PlatformPathType::StraightContinuous) {
+        if (fDrawShadow) {
+            for (short iCol = 0; iCol < iPlatformWidth; iCol++) {
+                for (short iRow = 0; iRow < iPlatformHeight; iRow++) {
+                    if (tiles[iCol * iPlatformHeight + iRow].iID != -2)
+                        rm->spr_platformstarttile.draw(iStartX - (iPlatformWidth << (iSizeShift - 1)) + (iCol << iSizeShift), iStartY - (iPlatformHeight << (iSizeShift - 1)) + (iRow << iSizeShift), {0, 0, iTileSize, iTileSize});
+                }
+            }
+        }
+
+        float dIncrementX = (float)iTileSize * cos(angle);
+        float dIncrementY = (float)iTileSize * sin(angle);
+
+        float dX = (float)(iStartX) - (float)(iPlatformPathDotSize[iSize] >> 1);
+        float dY = (float)(iStartY) - (float)(iPlatformPathDotSize[iSize] >> 1);
+
+        for (short iSpot = 0; iSpot < 50; iSpot++) {
+            rPathDst = {(short)dX, (short)dY, iPlatformPathDotSize[iSize], iPlatformPathDotSize[iSize]};
+            rm->spr_platformpath.draw(rPathSrc, dst, rPathDst);
+
+            short iWrapX = (short)dX;
+            short iWrapY = (short)dY;
+            bool fNeedWrap = false;
+            if (dX + iPlatformPathDotSize[iSize] >= GetScreenWidth(iSize)) {
+                iWrapX = (short)(dX - GetScreenWidth(iSize));
+                fNeedWrap = true;
+            } else if (dX < 0.0f) {
+                iWrapX = (short)(dX + GetScreenWidth(iSize));
+                fNeedWrap = true;
+            }
+
+            if (dY + iPlatformPathDotSize[iSize] >= GetScreenHeight(iSize)) {
+                iWrapY = (short)(dY - GetScreenHeight(iSize));
+                fNeedWrap = true;
+            } else if (dY < 0.0f) {
+                iWrapY = (short)(dY + GetScreenHeight(iSize));
+                fNeedWrap = true;
+            }
+
+            if (fNeedWrap) {
+                rPathDst = {iWrapX, iWrapY, iPlatformPathDotSize[iSize], iPlatformPathDotSize[iSize]};
+                rm->spr_platformpath.draw(rPathSrc, dst, rPathDst);
+            }
+
+            dX += dIncrementX;
+            dY += dIncrementY;
+        }
+    } else if (pathtype == PlatformPathType::Ellipse) {
+        //Calculate the starting position
+        if (fDrawShadow) {
+            short iEllipseStartX = (short)(fRadiusX * cos(angle)) - (iPlatformWidth << (iSizeShift - 1)) + iStartX;
+            short iEllipseStartY = (short)(fRadiusY * sin(angle)) - (iPlatformHeight << (iSizeShift - 1)) + iStartY;
+
+            for (short iCol = 0; iCol < iPlatformWidth; iCol++) {
+                for (short iRow = 0; iRow < iPlatformHeight; iRow++) {
+                    if (tiles[iCol * iPlatformHeight + iRow].iID != -2)
+                        rm->spr_platformstarttile.draw(iEllipseStartX + (iCol << iSizeShift), iEllipseStartY + (iRow << iSizeShift), {0, 0, iTileSize, iTileSize});
+                }
+            }
+        }
+
+        float fAngle = angle;
+        for (short iSpot = 0; iSpot < 32; iSpot++) {
+            short iX = (short)(fRadiusX * cos(fAngle)) - (iPlatformPathDotSize[iSize] >> 1) + iStartX;
+            short iY = (short)(fRadiusY * sin(fAngle)) - (iPlatformPathDotSize[iSize] >> 1) + iStartY;
+
+            rPathDst = {iX, iY, iPlatformPathDotSize[iSize], iPlatformPathDotSize[iSize]};
+            rm->spr_platformpath.draw(rPathSrc, dst, rPathDst);
+
+            if (iX + iPlatformPathDotSize[iSize] >= GetScreenWidth(iSize)) {
+                rPathDst = {iX - GetScreenWidth(iSize), iY, iPlatformPathDotSize[iSize], iPlatformPathDotSize[iSize]};
+                rm->spr_platformpath.draw(rPathSrc, dst, rPathDst);
+            } else if (iX < 0) {
+                rPathDst = {iX + GetScreenWidth(iSize), iY, iPlatformPathDotSize[iSize], iPlatformPathDotSize[iSize]};
+                rm->spr_platformpath.draw(rPathSrc, dst, rPathDst);
+            }
+
+            fAngle += TWO_PI / 32.0f;
+        }
+    }
+}
+
+
+CMap::CMap()
+    : warpexits()
+    , tilebltrect()
+    , bltrect()
+    , drawareas()
+    , iSwitches()
+    , racegoallocations()
+    , flagbaselocations()
+{
+    mapitems.reserve(MAXMAPITEMS);
+    maphazards.reserve(MAXMAPHAZARDS);
+}
+
+CMap::~CMap()
+{}
+
+
+//With the new 32x30 tile set, we need to convert old maps to use the
+//correct indexes into the tile set
+/*
+void CMap::convertMap()
+{
+	int i, j, k;
+
+	bool fTilesNeedConversion = true;
+	bool fBlocksNeedConversion = true;
+
+	for (j = 0; j < MAPHEIGHT; j++)
+	{
+		for (i = 0; i < MAPWIDTH; i++)
+		{
+			for (k = 0; k < MAPLAYERS; k++)
+			{
+				//if we find an empty tile (value 960), then we already have a converted map
+				if (mapdata[i][j][k] == TILESETSIZE)
+					fTilesNeedConversion = false;
+			}
+
+			if (objectdata[i][j.iType == -1)
+				fBlocksNeedConversion = false;
+		}
+	}
+
+	if (!fTilesNeedConversion && !fBlocksNeedConversion)
+		return;
+
+	//Otherwise, convert this map
+	for (j = 0; j < MAPHEIGHT; j++)
+	{
+		for (i = 0; i < MAPWIDTH; i++)
+		{
+			for (k = 0; k < MAPLAYERS; k++)
+			{
+				mapdata[i][j][k] = g_iTileConversion[mapdata[i][j][k]];
+			}
+		}
+	}
+}*/
+
+void CMap::clearMap()
+{
+    int i, j, k;
+
+    for (j = 0; j < MAPHEIGHT; j++) {
+        for (i = 0; i < MAPWIDTH; i++) {
+            for (k = 0; k < MAPLAYERS; k++) {
+                //reset tile
+                mapdata[i][j][k].iID = TILESETNONE;  //no tile selected
+            }
+
+            mapdatatop[i][j] = TileType::NonSolid;
+
+            objectdata[i][j].iType = -1;
+            warpdata[i][j].direction = WARP_UNDEFINED;
+            warpdata[i][j].connection = -1;
+
+            for (short iSpawn = 0; iSpawn < NUMSPAWNAREATYPES; iSpawn++)
+                nospawn[iSpawn][i][j] = false;
+        }
+    }
+
+    eyecandy[0] = 0;
+    eyecandy[1] = 0;
+    eyecandy[2] = 0;
+
+    mapitems.clear();
+    maphazards.clear();
+
+    for (short iSwitch = 0; iSwitch < 4; iSwitch++)
+        iSwitches[iSwitch] = 0;
+
+    bltrect.w = TILESIZE;
+    bltrect.h = TILESIZE;
+}
+
+void CMap::clearPlatforms()
+{
+    for (short iLayer = 0; iLayer < 5; iLayer++)
+        platformdrawlayer[iLayer].clear();
+
+    for (MovingPlatform* platform : platforms)
+        delete platform;
+
+    platforms.clear();
+
+    std::list<MovingPlatform*>::iterator iter = tempPlatforms.begin(), lim = tempPlatforms.end();
+
+    while (iter != lim) {
+        delete (*iter);
+        ++iter;
+    }
+
+    tempPlatforms.clear();
+}
+
+void CMap::ClearAnimatedTiles()
+{
+    std::vector<AnimatedTile*>::iterator iter = animatedtiles.begin(), lim = animatedtiles.end();
+
+    while (iter != lim) {
+        delete (*iter);
+        ++iter;
+    }
+
+    animatedtiles.clear();
+}
+
+void CMap::loadMap(const std::string& file, ReadType iReadType)
+{
+    szMapFile = file;
+    iTileAnimationTimer = 0;
+    iTileAnimationFrame = 0;
+
+    ClearAnimatedTiles();
+
+    eyecandy[0] = 0;
+    eyecandy[1] = 0;
+    eyecandy[2] = 0;
+    mapitems.clear();
+    maphazards.clear();
+
+    /*
+
+    if (iReadType == read_type_preview)
+    if (iReadType == read_type_summary)
+
+    */
+
+    BinaryFile mapfile(file, "rb");
+    if (!mapfile.is_open()) {
+        return;
+    }
+
+    Version version;
+    version.major = mapfile.read_i32();
+    version.minor = mapfile.read_i32();
+    version.patch = mapfile.read_i32();
+    version.build = mapfile.read_i32();
+
+    MapReader* reader = MapReader::getLoaderByVersion(version);
+    reader->load(*this, mapfile, iReadType);
+    delete reader;
+    reader = NULL;
+
+    if (iReadType == read_type_summary)
+        return;
+
+    clearWarpLocks();
+}
+
+void CMap::UpdateAllTileGaps()
+{
+    //Detect 1 tile gaps between solid tiles
+    for (short j = 0; j < MAPHEIGHT; j++) {
+        for (short i = 0; i < MAPWIDTH; i++) {
+            SetTileGap(i, j);
+        }
+    }
+}
+
+void CMap::UpdateTileGap(short i, short j)
+{
+    for (short iRow = j; iRow <= j + 1; iRow++) {
+        for (short iCol = i - 1; iCol <= i + 1; iCol++) {
+            if (iRow >= MAPHEIGHT)
+                break;
+
+            short ix = iCol;
+            if (ix < 0)
+                ix = MAPWIDTH - 1;
+            else if (ix >= MAPWIDTH)
+                ix = 0;
+
+            SetTileGap(ix, iRow);
+        }
+    }
+}
+
+void CMap::SetTileGap(short i, short j)
+{
+    short iLeftTile = i - 1;
+    if (iLeftTile < 0)
+        iLeftTile = MAPWIDTH - 1;
+
+    short iRightTile = i + 1;
+    if (iRightTile >= MAPWIDTH)
+        iRightTile = 0;
+
+    int topLeftTile = 0;
+    int topCenterTile = 0;
+    int topRightTile = 0;
+
+    IO_Block * topLeftBlock = NULL;
+    IO_Block * topCenterBlock = NULL;
+    IO_Block * topRightBlock = NULL;
+
+    if (j > 0) {
+        topLeftTile = tileToFlags(mapdatatop[iLeftTile][j - 1]);
+        topCenterTile = tileToFlags(mapdatatop[i][j - 1]);
+        topRightTile = tileToFlags(mapdatatop[iRightTile][j - 1]);
+
+        topLeftBlock = blockdata[iLeftTile][j - 1];
+        topCenterBlock = blockdata[i][j - 1];
+        topRightBlock = blockdata[iRightTile][j - 1];
+    }
+
+    int leftTile = tileToFlags(mapdatatop[iLeftTile][j]);
+    int centerTile = tileToFlags(mapdatatop[i][j]);
+    int rightTile = tileToFlags(mapdatatop[iRightTile][j]);
+
+    IO_Block * leftBlock = blockdata[iLeftTile][j];
+    IO_Block * centerBlock = blockdata[i][j];
+    IO_Block * rightBlock = blockdata[iRightTile][j];
+
+    bool fLeftSolid = (leftTile != tile_flag_nonsolid && leftTile != tile_flag_gap) || (leftBlock && !leftBlock->isTransparent() && !leftBlock->isHidden());
+
+    //The following line used to be:
+    //bool fCenterSolid = centerTile != tile_flag_nonsolid || (centerBlock && !centerBlock->isTransparent() && !centerBlock->isHidden());
+    //And I don't remember why I specifically did it that way.  It was causing a bug so I changed it back to this:
+    bool fCenterSolid = (centerTile != tile_flag_nonsolid && centerTile != tile_flag_gap) || (centerBlock && !centerBlock->isTransparent() && !centerBlock->isHidden());
+
+    bool fRightSolid = (rightTile != tile_flag_nonsolid && rightTile != tile_flag_gap) || (rightBlock && !rightBlock->isTransparent() && !rightBlock->isHidden());
+
+    bool fTopLeftSolid = (topLeftTile & tile_flag_solid) || (topLeftBlock && !topLeftBlock->isTransparent() && !topLeftBlock->isHidden());
+    bool fTopCenterSolid = (topCenterTile & tile_flag_solid) || (topCenterBlock && !topCenterBlock->isTransparent() && !topCenterBlock->isHidden());
+    bool fTopRightSolid = (topRightTile & tile_flag_solid) || (topRightBlock && !topRightBlock->isTransparent() && !topRightBlock->isHidden());
+
+    if (fLeftSolid && !fCenterSolid && fRightSolid && !fTopLeftSolid && !fTopCenterSolid && !fTopRightSolid) {
+        mapdatatop[i][j] = TileType::Gap;
+    } else if (mapdatatop[i][j] == TileType::Gap) {
+        mapdatatop[i][j] = TileType::NonSolid;
+    }
+}
+
+gfxSprite CMap::thumbnail(const std::string& file)
+{
+#ifdef SMW_MAP_PICTURES
+    return gfxSprite::mapPicture(file, plat::Source::MapThumb);
+#else
+    loadMap(file, read_type_preview);
+    return createThumbnailSurface(false);
+#endif
+}
+
+gfxSprite CMap::createThumbnailSurface(bool fUseClassicPack)
+{
+    gfxSprite sThumbnail = gfxSprite::blank(160, 120);
+
+    std::string localSzBackgroundFile;
+    std::string path;
+
+    if (fUseClassicPack) {
+        localSzBackgroundFile = "gfx/packs/Classic/backgrounds/" + g_map->szBackgroundFile;
+        path = convertPath(localSzBackgroundFile);
+
+        //if the background file doesn't exist, use the classic background
+        if (!FileExists(path))
+            path = convertPath("gfx/packs/Classic/backgrounds/Land_Classic.png");
+    } else {
+        localSzBackgroundFile = "gfx/packs/backgrounds/" + g_map->szBackgroundFile;
+        path = convertPath(localSzBackgroundFile, gamegraphicspacklist->currentPath());
+
+        //if the background file doesn't exist, use the classic background
+        if (!FileExists(path))
+            path = convertPath("gfx/packs/backgrounds/Land_Classic.png", gamegraphicspacklist->currentPath());
+    }
+    {
+        gfxSprite sBackground = ImageLoader(path).withoutColorKey().create();
+        SDL_Rect srcRectBackground = {0, 0, App::screenWidth, App::screenHeight};
+        SDL_Rect dstRectBackground = {0, 0, 160, 120};
+        sBackground.drawStretch(srcRectBackground, sThumbnail.getSurface(), dstRectBackground);
+    }
+
+    preDrawPreviewBackground(sThumbnail, true);
+    preDrawPreviewBlocks(sThumbnail, true);
+    preDrawPreviewMapItems(sThumbnail, true);
+    drawThumbnailHazards(sThumbnail);
+    drawThumbnailPlatforms(sThumbnail);
+    preDrawPreviewForeground(sThumbnail, true);
+    preDrawPreviewWarps(sThumbnail, true);
+
+    return sThumbnail;
+}
+
+void CMap::calculatespawnareas(short iType, bool fUseTempBlocks, bool fIgnoreDeath)
+{
+    bool usedtile[MAPWIDTH][MAPHEIGHT];
+    short i, j;
+
+    for (j = 0; j < MAPHEIGHT; j++)
+        for (i = 0; i < MAPWIDTH; i++)
+            usedtile[i][j] = false;
+
+    //Figure out areas where spawning is allowed
+    for (j = 0; j < MAPHEIGHT; j++) {
+        for (i = 0; i < MAPWIDTH; i++) {
+            bool fUsed = false;
+
+            if (j >= 13 || j == 0)
+                fUsed = true;
+
+            if (!fUsed) {
+                if (nospawn[iType][i][j])
+                    fUsed = true;
+            }
+
+            if (!fUsed && tileToFlags(mapdatatop[i][j]) & tile_flag_solid) {
+                fUsed = true;
+            }
+
+            //If there is a block there
+            if (!fUsed) {
+                if (objectdata[i][j].iType != -1)
+                    fUsed = true;
+            }
+
+            //If this is a player spawn area, have extra restrictions like don't spawn over spikes etc.
+            if (0 <= iType && 4 >= iType) {
+                //If there is a death tile directly above
+                if (!fUsed) {
+                    if (j > 0) {
+                        if (tileToFlags(mapdatatop[i][j - 1]) & tile_flag_death_on_bottom) {
+                            fUsed = true;
+                        }
+                    }
+                }
+
+                //If there is a death tile anywhere below this tile
+                if (!fUsed && !fIgnoreDeath) {
+                    int m;
+                    for (m = j; m < MAPHEIGHT; m++) {
+                        TileType type = mapdatatop[i][m];
+                        int flags = tileToFlags(type);
+                        short objBlock = objectdata[i][m].iType;
+
+                        if (m == j && (flags & tile_flag_solid_on_top))
+                            continue;
+
+                        if (type == TileType::DeathOnTop || type == TileType::Death || type == TileType::SuperDeathTop || type == TileType::SuperDeath || type == TileType::PlayerDeath) {
+                            fUsed = true;
+                            break;
+                        }
+
+                        if (fUseTempBlocks) {
+                            if ((type != TileType::NonSolid && type != TileType::Gap) || objBlock != -1) {
+                                break;
+                            }
+                        } else {
+                            //Ignore the blocks that might not be there anymore (destroyed, turned off, etc)
+                            if ((type != TileType::NonSolid && type != TileType::Gap) || (objBlock != -1 && objBlock != 0 && objBlock != 2 && objBlock != 6 && (objBlock < 11 || objBlock > 14) && objBlock != 16 && objBlock < 19)) {
+                                break;
+                            }
+                        }
+                    }
+
+                    //If we didn't find a landing spot from here to bottom, then try to wrap around and see
+                    if (m == MAPHEIGHT) {
+                        for (m = 0; m < j; m++) {
+                            TileType type = mapdatatop[i][m];
+                            short objBlock = objectdata[i][m].iType;
+
+                            if (type == TileType::DeathOnTop || type == TileType::Death || type == TileType::SuperDeathTop || type == TileType::SuperDeath || type == TileType::PlayerDeath) {
+                                fUsed = true;
+                                break;
+                            }
+
+                            if (fUseTempBlocks) {
+                                if ((type != TileType::NonSolid && type != TileType::Gap) || objBlock != -1) {
+                                    break;
+                                }
+                            } else {
+                                if ((type != TileType::NonSolid && type != TileType::Gap) || (objBlock != -1 && objBlock != 0 && objBlock != 2 && objBlock != 6 && (objBlock < 11 || objBlock > 14) && objBlock != 16 && objBlock < 19)) {
+                                    break;
+                                }
+                            }
+                        }
+
+                        //if (m == j)
+                        //fUsed = true;
+                    }
+                }
+            }
+
+            usedtile[i][j] = fUsed;
+        }
+    }
+
+    //Figure out where the spawn areas are
+    numspawnareas[iType] = 0;
+    for (j = 0; j < MAPHEIGHT; j++) {
+        for (i = 0; i < MAPWIDTH; i++) {
+            if (!usedtile[i][j]) {
+                bool fDownDone = false;
+                bool fRightDone = false;
+
+                short downsize = j + 1;
+                short rightsize = i + 1;
+                short attempt = 1;
+
+                while (true) {
+                    if (!fRightDone) {
+                        for (int right = i; right < rightsize; right++) {
+                            if (right >= MAPWIDTH || j + attempt >= MAPHEIGHT || usedtile[right][j + attempt])
+                                fRightDone = true;
+                        }
+
+                        if (!fRightDone)
+                            downsize++;
+                    }
+
+                    if (!fDownDone) {
+                        for (int down = j; down < downsize; down++) {
+                            if (i + attempt >= MAPWIDTH || down >= MAPHEIGHT || usedtile[i + attempt][down])
+                                fDownDone = true;
+                        }
+
+                        if (!fDownDone)
+                            rightsize++;
+                    }
+
+                    if (fDownDone && fRightDone) {
+                        if (numspawnareas[iType] < MAXSPAWNAREAS) {
+                            spawnareas[iType][numspawnareas[iType]].left = i;
+                            spawnareas[iType][numspawnareas[iType]].top = j;
+                            spawnareas[iType][numspawnareas[iType]].width = rightsize - 1 - i;
+                            spawnareas[iType][numspawnareas[iType]].height = downsize - 1 - j;
+                            spawnareas[iType][numspawnareas[iType]].size = (rightsize - i) * (downsize - j);
+
+                            numspawnareas[iType]++;
+                        }
+
+                        for (short down = j; down < downsize; down++) {
+                            for (short right = i; right < rightsize; right++) {
+                                usedtile[right][down] = true;
+                            }
+                        }
+
+                        break;
+                    }
+
+                    attempt++;
+                }
+            }
+        }
+    }
+}
+
+void CMap::AnimateTiles(short iFrame)
+{
+    //If the end index for this frame is the same as the next frame, that means there are 0
+    //animated tiles to paint this frame so we should skip it
+    if (iAnimatedVectorIndices[iFrame] == iAnimatedVectorIndices[iFrame + 1])
+        return;
+
+    //For each animated tile we are painting this frame, paint it to the map tiles or a platform
+    for (short iTile = iAnimatedVectorIndices[iFrame]; iTile < iAnimatedVectorIndices[iFrame + 1]; iTile++) {
+        AnimatedTile * tile = animatedtiles[iTile];
+
+        if (tile->fBackgroundAnimated) {
+            animatedTilesSurface.draw(tile->rAnimationSrc[0][iTileAnimationFrame], animatedBackmapSurface, tile->rDest);
+        }
+
+        if (tile->fForegroundAnimated) {
+            animatedTilesSurface.draw(tile->rAnimationSrc[1][iTileAnimationFrame], animatedFrontmapSurface, tile->rDest);
+        }
+
+        if (tile->pPlatform) {
+            animatedTilesSurface.draw(tile->rAnimationSrc[0][iTileAnimationFrame], tile->pPlatform->sprites[g_iCurrentDrawIndex].getSurface(), tile->rDest);
+        }
+    }
+}
+
+void CMap::draw(gfxSprite& targetSurface, int layer)
+{
+    int i, j;
+
+    //draw left to right full vertical
+    bltrect.x = 0;
+    for (i = 0; i < MAPWIDTH; i++) {
+        bltrect.y = -TILESIZE;	//this is okay, see
+
+        for (j = 0; j < MAPHEIGHT; j++) {
+            bltrect.y += TILESIZE;	// here
+
+            TilesetTile * tile = &mapdata[i][j][layer];
+
+            //If there is no tile to draw, continue
+            if (tile->iID == TILESETNONE)
+                continue;
+
+            //If this is an animated tile, then setup an animated tile struct for use in drawing
+            if (tile->iID >= 0) {
+                g_tilesetmanager->Draw(targetSurface.getSurface(), tile->iID, DrawSize::Ingame, tile->iCol, tile->iRow, i, j);
+                //rm->spr_maptiles[0].draw(g_tilesetmanager->rRects[0][tile->iCol][tile->iRow], targetSurface, bltrect);
+            } else if (tile->iID == TILESETANIMATED) {
+                //See if we already have this tile
+                bool fNeedNewAnimatedTile = true;
+
+                short iNewTileId = j * MAPWIDTH + i;
+                std::vector<AnimatedTile*>::iterator iter = animatedtiles.begin(), lim = animatedtiles.end();
+                while (iter != lim) {
+                    if (iNewTileId == (*iter)->id) {
+                        fNeedNewAnimatedTile = false;
+                        break;
+                    }
+
+                    ++iter;
+                }
+
+                if (fNeedNewAnimatedTile) {
+                    AnimatedTile * animatedtile = new AnimatedTile();
+                    animatedtile->id = iNewTileId;
+
+                    animatedtile->fBackgroundAnimated = false;
+                    animatedtile->fForegroundAnimated = false;
+                    animatedtile->pPlatform = NULL;
+
+                    for (short iLayer = 0; iLayer < 4; iLayer++) {
+                        TilesetTile * layerTile = &mapdata[i][j][iLayer];
+                        TilesetTile * toTile = &animatedtile->layers[iLayer];
+
+                        toTile->iID = layerTile->iID;
+                        toTile->iCol = layerTile->iCol;
+                        toTile->iRow = layerTile->iRow;
+
+                        if (layerTile->iID >= 0) { //If it is part of a tileset
+                            (animatedtile->rSrc[iLayer][0]) = {layerTile->iCol << 5, layerTile->iRow << 5, TILESIZE, TILESIZE};
+                        } else if (layerTile->iID == TILESETANIMATED) {
+                            for (short iRect = 0; iRect < 4; iRect++) {
+                                (animatedtile->rSrc[iLayer][iRect]) = {(iRect + (layerTile->iCol << 2)) << 5, layerTile->iRow << 5, TILESIZE, TILESIZE};
+                            }
+
+                            //Background is animated if it is a background layer or if it is a foreground layer and we are not displaying the foreground
+                            if (iLayer < 2 || !game_values.toplayer)
+                                animatedtile->fBackgroundAnimated = true;
+
+                            //Foreground is animated if it is a foreground layer and we are displaying the foreground
+                            if (iLayer >= 2 && game_values.toplayer)
+                                animatedtile->fForegroundAnimated = true;
+                        }
+                    }
+
+                    (animatedtile->rDest) = {bltrect.x, bltrect.y, TILESIZE, TILESIZE};
+                    animatedtiles.push_back(animatedtile);
+                }
+            } else if (tile->iID == TILESETUNKNOWN) { //Draw red X where tile should be
+                rm->spr_unknowntile[0].draw(CTilesetManager::rect(DrawSize::Ingame, 0, 0), targetSurface.getSurface(), bltrect);
+            }
+        }
+
+        bltrect.x += TILESIZE;
+    }
+
+    bltrect.x = 0;
+    bltrect.y = 0;
+	bltrect.w = App::screenWidth;
+    bltrect.h = App::screenHeight;
+}
+
+void CMap::addPlatformAnimatedTiles()
+{
+    for (MovingPlatform* platform : platforms) {
+        short iHeight = platform->iTileHeight;
+        short iWidth = platform->iTileWidth;
+
+        short iDestX = 0;
+        short iDestY = 0;
+
+        for (short iRow = 0; iRow < iHeight; iRow++) {
+            for (short iCol = 0; iCol < iWidth; iCol++) {
+                if (platform->tileAt(iCol, iRow).iID == TILESETANIMATED) {
+                    AnimatedTile * animatedtile = new AnimatedTile();
+                    animatedtile->id = -1;  //we don't want this ID to collide with an animated map tile
+
+                    animatedtile->fBackgroundAnimated = false;
+                    animatedtile->fForegroundAnimated = false;
+                    animatedtile->pPlatform = platform;
+
+                    const TilesetTile& tile = platform->tileAt(iCol, iRow);
+                    TilesetTile * toTile = &animatedtile->layers[0];
+
+                    toTile->iID = tile.iID;
+                    toTile->iCol = tile.iCol;
+                    toTile->iRow = tile.iRow;
+
+                    for (short iRect = 0; iRect < 4; iRect++) {
+                        (animatedtile->rSrc[0][iRect]) = {(iRect + (tile.iCol << 2)) << 5, tile.iRow << 5, TILESIZE, TILESIZE};
+                    }
+
+                    (animatedtile->rDest) = {iDestX, iDestY, TILESIZE, TILESIZE};
+                    animatedtiles.push_back(animatedtile);
+
+                }
+
+                iDestX += TILESIZE;
+            }
+
+            iDestY += TILESIZE;
+            iDestX = 0;
+        }
+    }
+}
+
+void CMap::drawThumbnailHazards(gfxSprite& targetSurface)
+{
+    for (const MapHazard& hazard : maphazards) {
+        DrawMapHazard(hazard, 2, false, targetSurface.getSurface());
+    }
+}
+
+void CMap::drawThumbnailPlatforms(gfxSprite& targetSurface)
+{
+    for (MovingPlatform* platform : platforms) {
+        MovingPlatformPath * basepath = platform->pPath;
+
+        if (auto* path = pathCast<StraightPath>(basepath)) {
+            DrawPlatform(path->typeId(), platform->iTileData, path->startPos().x * 2.f, path->startPos().y * 2.f, path->endPos().x * 2.f, path->endPos().y * 2.f, 0.0f, 0.0f, 0.0f, 2, platform->iTileWidth, platform->iTileHeight, true, true, targetSurface.getSurface());
+        } else if (auto* path = pathCast<StraightPathContinuous>(basepath)) {
+            DrawPlatform(path->typeId(), platform->iTileData, path->startPos().x * 2.f, path->startPos().y * 2.f, 0, 0, path->angle(), 0.0f, 0.0f, 2, platform->iTileWidth, platform->iTileHeight, true, true, targetSurface.getSurface());
+        } else if (auto* path = pathCast<EllipsePath>(basepath)) {
+            DrawPlatform(path->typeId(), platform->iTileData, path->centerPos().x * 2.f, path->centerPos().y * 2.f, 0, 0, path->startAngle(), path->radius().x * 2, path->radius().y * 2, 2, platform->iTileWidth, platform->iTileHeight, true, true, targetSurface.getSurface());
+        }
+    }
+}
+
+void CMap::preDrawPreviewWarps(gfxSprite& targetSurface, bool fThumbnail)
+{
+#ifdef SMW_MAP_PICTURES
+    return;
+#endif
+
+    short iTileSize = 16;
+    short iScreenshotSize = 0;
+
+    if (fThumbnail) {
+        iTileSize = 8;
+        iScreenshotSize = 1;
+    }
+
+    for (int j = 0; j < MAPHEIGHT; j++) {
+        for (int i = 0; i < MAPWIDTH; i++) {
+            Warp * wWarp = &g_map->warpdata[i][j];
+
+            if (wWarp->connection != -1) {
+                SDL_Rect rSrc = {wWarp->connection * iTileSize, wWarp->direction * iTileSize, iTileSize, iTileSize};
+                SDL_Rect rDst = {i * iTileSize, j * iTileSize, iTileSize, iTileSize};
+
+                rm->spr_thumbnail_warps[iScreenshotSize].draw(rSrc, targetSurface.getSurface(), rDst);
+            }
+        }
+    }
+}
+
+void CMap::preDrawPreviewMapItems(gfxSprite& targetSurface, bool fThumbnail)
+{
+#ifdef SMW_MAP_PICTURES
+    return;
+#endif
+
+    short iTileSize = 16;
+    short iScreenshotSize = 0;
+
+    if (fThumbnail) {
+        iTileSize = 8;
+        iScreenshotSize = 1;
+    }
+
+    for (const MapItem& item : mapitems) {
+        SDL_Rect rSrc = {item.itype * iTileSize, 0, iTileSize, iTileSize};
+        SDL_Rect rDst = {item.ix * iTileSize, item.iy * iTileSize, iTileSize, iTileSize};
+
+        rm->spr_thumbnail_mapitems[iScreenshotSize].draw(rSrc, targetSurface.getSurface(), rDst);
+    }
+}
+
+void CMap::preDrawPreviewBackground(gfxSprite& targetSurface, bool fThumbnail)
+{
+    drawPreview(targetSurface, 0, fThumbnail);
+    smallDelay(); //Sleeps to help the music from skipping
+
+    drawPreview(targetSurface, 1, fThumbnail);
+    smallDelay();
+
+    if (!game_values.toplayer) {
+        drawPreview(targetSurface, 2, fThumbnail);
+        smallDelay();
+
+        drawPreview(targetSurface, 3, fThumbnail);
+        smallDelay();
+    }
+
+    //drawPreviewBlocks(targetSurface, fThumbnail);
+}
+
+void CMap::preDrawPreviewBackground(const gfxSprite& background, gfxSprite& targetSurface, bool fThumbnail)
+{
+#ifdef SMW_MAP_PICTURES
+    //With the blocks and items on it
+    targetSurface = gfxSprite::mapPicture(szMapFile, plat::Source::MapPreviewBack);
+    if (!game_values.toplayer)
+        gfxSprite::mapPicture(szMapFile, plat::Source::MapPreviewFront).draw(targetSurface.getSurface(), Vec2i {0, 0});
+    return;
+#endif
+
+    SDL_Rect srcrect;
+    srcrect.x = 0;
+    srcrect.y = 0;
+	srcrect.w = App::screenWidth;
+    srcrect.h = App::screenHeight;
+
+    SDL_Rect dstrect;
+    dstrect.x = 0;
+    dstrect.y = 0;
+
+    if (fThumbnail) {
+        dstrect.w = 160;
+        dstrect.h = 120;
+    } else {
+		dstrect.w = App::screenWidth/2;
+        dstrect.h = App::screenHeight/2;
+    }
+
+    background.drawStretch(srcrect, targetSurface.getSurface(), dstrect);
+
+    smallDelay();
+    preDrawPreviewBackground(targetSurface, fThumbnail);
+}
+
+void CMap::preDrawPreviewBlocks(gfxSprite& targetSurface, bool fThumbnail)
+{
+#ifdef SMW_MAP_PICTURES
+    return;
+#endif
+
+    if (!fThumbnail) {
+        SDL_FillRect(targetSurface.getSurface(), NULL, SDL_MapRGB(targetSurface.getSurface()->format, 255, 0, 255));
+        SDL_SetColorKey(targetSurface.getSurface(), SDL_TRUE, SDL_MapRGB(targetSurface.getSurface()->format, 255, 0, 255));
+        smallDelay();
+    }
+
+    drawPreviewBlocks(targetSurface, fThumbnail);
+}
+
+
+void CMap::preDrawPreviewForeground(gfxSprite& targetSurface, bool fThumbnail)
+{
+#ifdef SMW_MAP_PICTURES
+    //With the warps on it
+    targetSurface = gfxSprite::mapPicture(szMapFile, plat::Source::MapPreviewFront);
+    return;
+#endif
+
+    if (!fThumbnail) {
+        SDL_FillRect(targetSurface.getSurface(), NULL, SDL_MapRGB(targetSurface.getSurface()->format, 255, 0, 255));
+        SDL_SetColorKey(targetSurface.getSurface(), SDL_TRUE, SDL_MapRGB(targetSurface.getSurface()->format, 255, 0, 255));
+        smallDelay();
+    }
+
+    if (!game_values.toplayer)
+        return;
+
+    drawPreview(targetSurface, 2, fThumbnail);
+    smallDelay();
+    drawPreview(targetSurface, 3, fThumbnail);
+}
+
+void CMap::drawPreview(gfxSprite& targetSurface, int layer, bool fThumbnail)
+{
+    int i, j;
+
+    //draw left to right full vertical
+    DrawSize iTilesetSize = DrawSize::Preview;
+    if (fThumbnail)
+        iTilesetSize = DrawSize::Thumbnail;
+
+    for (i = 0; i < MAPWIDTH; i++) {
+        for (j = 0; j < MAPHEIGHT; j++) {
+            TilesetTile * tile = &mapdata[i][j][layer];
+            if (tile->iID == TILESETNONE)
+                continue;
+
+            //Handle drawing preview for animated tiles
+            if (tile->iID >= 0) {
+                g_tilesetmanager->Draw(targetSurface.getSurface(), tile->iID, iTilesetSize, tile->iCol, tile->iRow, i, j);
+            } else if (tile->iID == TILESETANIMATED) {
+                const SDL_Rect srcRect = CTilesetManager::rect(iTilesetSize, tile->iCol * 4, tile->iRow);
+                const SDL_Rect dstRect = CTilesetManager::rect(iTilesetSize, i, j);
+                rm->spr_tileanimation[static_cast<size_t>(iTilesetSize)].draw(srcRect, targetSurface.getSurface(), dstRect);
+            } else if (tile->iID == TILESETUNKNOWN) {
+                const SDL_Rect srcRect = CTilesetManager::rect(iTilesetSize, 0, 0);
+                const SDL_Rect dstRect = CTilesetManager::rect(iTilesetSize, i, j);
+                rm->spr_unknowntile[static_cast<size_t>(iTilesetSize)].draw(srcRect, targetSurface.getSurface(), dstRect);
+            }
+        }
+    }
+}
+
+void CMap::drawPreviewBlocks(gfxSprite& targetSurface, bool fThumbnail)
+{
+    int i, j, ts;
+
+    short iBlockSize = PREVIEWTILESIZE;
+
+    if (fThumbnail)
+        iBlockSize = THUMBTILESIZE;
+
+    SDL_Rect rectDst;
+    rectDst.w = iBlockSize;
+    rectDst.h = iBlockSize;
+
+    SDL_Rect rectSrc;
+    rectSrc.w = iBlockSize;
+    rectSrc.h = iBlockSize;
+
+    rectDst.x = 0;
+    for (i = 0; i < MAPWIDTH; i++) {
+        rectDst.y = -iBlockSize;	//this is okay, see
+
+        for (j = 0; j < MAPHEIGHT; j++) {
+            rectDst.y += iBlockSize;	// here
+
+            ts = objectdata[i][j].iType;
+            if (ts == -1)
+                continue;
+
+            //Don't draw hidden blocks
+            if (objectdata[i][j].fHidden)
+                continue;
+
+            rectSrc.x = (Sint16)(ts * iBlockSize);
+            rectSrc.y = 0;
+
+            //Draw the turned off switch blocks too
+            if (ts >= 7 && ts <= 10) {
+                if (iSwitches[(ts - 7) % 4] == 0)
+                    rectSrc.y = iBlockSize;
+            } else if (ts >= 11 && ts <= 14) {
+                if (objectdata[i][j].iSettings[0] == 0)
+                    rectSrc.y = iBlockSize;
+            } else if (ts >= 15 && ts <= 19) {
+                rectSrc.x = iBlockSize * (ts - 15);
+                rectSrc.y = iBlockSize;
+            } else if (ts >= 20 && ts <= 29) {
+                rectSrc.x = iBlockSize * (ts - 20);
+                rectSrc.y = iBlockSize << 1;
+            }
+
+            if (fThumbnail)
+                rm->spr_blocks[2].draw(rectSrc, targetSurface.getSurface(), rectDst);
+            else
+                rm->spr_blocks[1].draw(rectSrc, targetSurface.getSurface(), rectDst);
+        }
+
+        rectDst.x += iBlockSize;
+    }
+}
+
+void CMap::predrawbackground(gfxSprite &background, gfxSprite &mapspr)
+{
+#ifdef SMW_MAP_PICTURES
+    //The pack has every map's layers as finished pictures
+    mapspr = gfxSprite::mapPicture(szMapFile, plat::Source::MapBack);
+    if (!game_values.toplayer)
+        gfxSprite::mapPicture(szMapFile, plat::Source::MapFront).draw(mapspr.getSurface(), Vec2i {0, 0});
+    return;
+#endif
+
+    SDL_Rect r;
+    r.x = 0;
+    r.y = 0;
+	r.w = App::screenWidth;
+	r.h = App::screenHeight;
+
+    background.draw(mapspr.getSurface(), r);
+
+    draw(mapspr, 0);
+    draw(mapspr, 1);
+
+    if (!game_values.toplayer) {
+        draw(mapspr, 2);
+        draw(mapspr, 3);
+    }
+
+    //Add animated tile objects for each animated tile in a platform (to be used later for drawing)
+    addPlatformAnimatedTiles();
+
+    /*
+    //Draws the spawn areas
+    SDL_Rect dest;
+    dest.w = 32;
+    dest.h = 32;
+    short iType = 1; //use [5] for item spawn areas
+
+    for (int m = 0; m < numspawnareas[iType]; m++)
+    {
+    	dest.x = spawnareas[iType][m].left << 5;
+    	dest.y = spawnareas[iType][m].top << 5;
+
+    	dest.w = (spawnareas[iType][m].width << 5) + TILESIZE;
+    	dest.h = (spawnareas[iType][m].height << 5) + TILESIZE;
+
+        //int color = 0x00 << 24 | RANDOM_INT(256) << 16 | RANDOM_INT(256) << 8 | RANDOM_INT(256);
+    	int color = 0x128 << 24 | 0x255 << 8;
+
+    	SDL_FillRect(mapspr.getSurface(), &dest, color);		//fill empty area with black
+    }
+    */
+}
+
+void CMap::predrawforeground(gfxSprite &foregroundspr)
+{
+#ifdef SMW_MAP_PICTURES
+    foregroundspr = gfxSprite::mapPicture(szMapFile, plat::Source::MapFront);
+    return;
+#endif
+
+    SDL_FillRect(foregroundspr.getSurface(), NULL, SDL_MapRGB(foregroundspr.getSurface()->format, 255, 0, 255));
+    SDL_SetColorKey(foregroundspr.getSurface(), SDL_TRUE, SDL_MapRGB(foregroundspr.getSurface()->format, 255, 0, 255));
+    draw(foregroundspr, 2);
+    draw(foregroundspr, 3);
+}
+
+void CMap::SetupAnimatedTiles()
+{
+#ifdef SMW_MAP_PICTURES
+    g_iCurrentDrawIndex = 0;
+    iAnimatedTileCount = 0;  //the pictures animate by themselves, see CMap::update
+    return;
+#endif
+
+    iAnimatedBackgroundLayers = 2;
+    if (!game_values.toplayer)
+        iAnimatedBackgroundLayers = 4;
+
+    g_iCurrentDrawIndex = 0;
+
+    iAnimatedTileCount = animatedtiles.size();
+    animatedTilesSurface = gfxSprite();
+
+    if (iAnimatedTileCount > 0) {
+        animatedFrontmapSurface = rm->spr_frontmap[g_iCurrentDrawIndex].getSurface();
+        animatedBackmapSurface = rm->spr_backmap[g_iCurrentDrawIndex].getSurface();
+        animatedTilesSurface = gfxSprite::blank(1024, 1024);
+
+        int iTransparentColor = SDL_MapRGB(animatedTilesSurface.getSurface()->format, 255, 0, 255);
+
+        std::vector<AnimatedTile*>::iterator iter = animatedtiles.begin(), lim = animatedtiles.end();
+
+        bool fSrcSurfaceFull = false;
+
+        SDL_Rect rDst = {0, 0, 32, 32};
+        while (iter != lim && !fSrcSurfaceFull) {
+            AnimatedTile * tile = *iter;
+
+            //If the background layer has an animated tile, then create the set of 4 images that will be
+            //drawn to this tile during the gameplay (gfx optimization by only drawing from animatedTilesSurface)
+            if (tile->fBackgroundAnimated) {
+                for (short sTileAnimationFrame = 0; sTileAnimationFrame < 4; sTileAnimationFrame++) {
+                    tile->rAnimationSrc[0][sTileAnimationFrame] = rDst;
+
+                    rm->spr_background.draw(tile->rDest, animatedTilesSurface.getSurface(), rDst);
+
+                    for (short iLayer = 0; iLayer < iAnimatedBackgroundLayers; iLayer++) {
+                        TilesetTile * tilesetTile = &tile->layers[iLayer];
+                        if (tilesetTile->iID >= 0) {
+                            g_tilesetmanager->tileset(tilesetTile->iID)->draw(DrawSize::Ingame, tile->rSrc[iLayer][0], animatedTilesSurface.getSurface(), rDst);
+                        } else if (tilesetTile->iID == TILESETANIMATED) {
+                            rm->spr_tileanimation[0].draw(tile->rSrc[iLayer][sTileAnimationFrame], animatedTilesSurface.getSurface(), rDst);
+                        } else if (tilesetTile->iID == TILESETUNKNOWN) {
+                            rm->spr_unknowntile[0].draw(CTilesetManager::rect(DrawSize::Ingame, 0, 0), animatedTilesSurface.getSurface(), rDst);
+                        }
+                    }
+
+                    rDst.x += 32;
+                    if (rDst.x >= 1024) {
+                        rDst.x = 0;
+                        rDst.y += 32;
+                        if (rDst.y >= 1024) {
+                            tile->fForegroundAnimated = false;
+                            fSrcSurfaceFull = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            //If we have run out of room on the animatedTilesSurface surface, then stop reading animated tiles
+            if (fSrcSurfaceFull) {
+                iter++;
+                break;
+            }
+
+            if (tile->fForegroundAnimated) {
+                for (short sTileAnimationFrame = 0; sTileAnimationFrame < 4; sTileAnimationFrame++) {
+                    tile->rAnimationSrc[1][sTileAnimationFrame] = rDst;
+
+                    SDL_FillRect(animatedTilesSurface.getSurface(), &rDst, iTransparentColor);
+
+                    for (short iLayer = 2; iLayer < 4; iLayer++) {
+                        TilesetTile * tilesetTile = &tile->layers[iLayer];
+                        if (tilesetTile->iID >= 0) {
+                            g_tilesetmanager->tileset(tilesetTile->iID)->draw(DrawSize::Ingame, tile->rSrc[iLayer][0], animatedTilesSurface.getSurface(), rDst);
+                        } else if (tilesetTile->iID == TILESETANIMATED) {
+                            rm->spr_tileanimation[0].draw(tile->rSrc[iLayer][sTileAnimationFrame], animatedTilesSurface.getSurface(), rDst);
+                        } else if (tilesetTile->iID == TILESETUNKNOWN) {
+                            rm->spr_unknowntile[0].draw(CTilesetManager::rect(DrawSize::Ingame, 0, 0), animatedTilesSurface.getSurface(), rDst);
+                        }
+                    }
+
+                    rDst.x += 32;
+                    if (rDst.x >= 1024) {
+                        rDst.x = 0;
+                        rDst.y += 32;
+                        if (rDst.y >= 1024) {
+                            fSrcSurfaceFull = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            //If we have run out of room on the animatedTilesSurface surface, then stop reading animated tiles
+            if (fSrcSurfaceFull) {
+                iter++;
+                break;
+            }
+
+            if (tile->pPlatform) {
+                for (short sTileAnimationFrame = 0; sTileAnimationFrame < 4; sTileAnimationFrame++) {
+                    tile->rAnimationSrc[0][sTileAnimationFrame] = rDst;
+
+                    SDL_FillRect(animatedTilesSurface.getSurface(), &rDst, iTransparentColor);
+
+                    TilesetTile * tilesetTile = &tile->layers[0];
+                    if (tilesetTile->iID == TILESETANIMATED) {
+                        rm->spr_tileanimation[0].draw(tile->rSrc[0][sTileAnimationFrame], animatedTilesSurface.getSurface(), rDst);
+                    } else {
+                    }
+
+                    rDst.x += 32;
+                    if (rDst.x >= 1024) {
+                        rDst.x = 0;
+                        rDst.y += 32;
+                        if (rDst.y >= 1024) {
+                            fSrcSurfaceFull = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            ++iter;
+        }
+
+        //Turn off animation for the tiles that couldn't fit onto our animation page (256 tiles max)
+        while (iter != lim) {
+            AnimatedTile * tile = *iter;
+
+            tile->fBackgroundAnimated = false;
+            tile->fForegroundAnimated = false;
+            tile->pPlatform = NULL;
+
+            ++iter;
+        }
+
+        //Figure out how many animated tiles we will be painting a frame (evenly distribute the painting as much as possible)
+        for (short iAnimatedFrame = 0; iAnimatedFrame <= NUM_FRAMES_BETWEEN_TILE_ANIMATION; iAnimatedFrame++)
+            iAnimatedVectorIndices[iAnimatedFrame] = (iAnimatedFrame * iAnimatedTileCount) / NUM_FRAMES_BETWEEN_TILE_ANIMATION;
+
+        //Draw all animated tiles to the front buffer
+        for (short iFrame = 0; iFrame < NUM_FRAMES_BETWEEN_TILE_ANIMATION; iFrame++)
+            AnimateTiles(iFrame);
+
+        //Setup the back buffer to draw animated tiles to each frame
+        //This is flipped every NUM_FRAMES_BETWEEN_TILE_ANIMATION to be the displayed surface
+        animatedFrontmapSurface = rm->spr_frontmap[1 - g_iCurrentDrawIndex].getSurface();
+        animatedBackmapSurface = rm->spr_backmap[1 - g_iCurrentDrawIndex].getSurface();
+
+        //Draw the first set of animated tiles to the back buffer
+        AnimateTiles(0);
+    }
+}
+
+void CMap::updatePlatforms()
+{
+    for (MovingPlatform* platform : platforms) {
+        platform->update();
+    }
+
+    std::list<MovingPlatform*>::iterator iter = tempPlatforms.begin(), lim = tempPlatforms.end();
+
+    while (iter != lim) {
+        if ((*iter)->fDead) {
+            delete (*iter);
+
+            iter = tempPlatforms.erase(iter);
+            lim = tempPlatforms.end();
+        } else {
+            (*iter)->update();
+            ++iter;
+        }
+    }
+}
+
+void CMap::drawPlatforms(short iLayer)
+{
+    std::list<MovingPlatform*>::iterator iterate = platformdrawlayer[iLayer].begin(), lim = platformdrawlayer[iLayer].end();
+
+    while (iterate != lim) {
+        (*iterate)->draw();
+        iterate++;
+    }
+
+    if (iLayer == 2) {
+        std::list<MovingPlatform*>::iterator iterateTemps = tempPlatforms.begin(), limTemps = tempPlatforms.end();
+        while (iterateTemps != limTemps) {
+            (*iterateTemps)->draw();
+            iterateTemps++;
+        }
+    }
+}
+
+void CMap::drawPlatforms(short iOffsetX, short iOffsetY, short iLayer)
+{
+    std::list<MovingPlatform*>::iterator iterate = platformdrawlayer[iLayer].begin(), lim = platformdrawlayer[iLayer].end();
+
+    while (iterate != lim) {
+        (*iterate)->draw(iOffsetX, iOffsetY);
+        iterate++;
+    }
+}
+
+void CMap::movingPlatformCollision(IO_MovingObject * object)
+{
+    for (MovingPlatform* platform : platforms) {
+        platform->collide(object);
+    }
+
+    std::list<MovingPlatform*>::iterator iterateAll = tempPlatforms.begin(), lim = tempPlatforms.end();
+    while (iterateAll != lim) {
+        (*iterateAll)->collide(object);
+        iterateAll++;
+    }
+}
+
+bool CMap::movingPlatformCheckSides(IO_MovingObject * object)
+{
+    bool fRet = false;
+    for (MovingPlatform* platform : platforms) {
+        fRet |= platform->collision_detection_check_sides(object);
+    }
+
+    std::list<MovingPlatform*>::iterator iterateAll = tempPlatforms.begin(), lim = tempPlatforms.end();
+    while (iterateAll != lim) {
+        fRet |= (*iterateAll)->collision_detection_check_sides(object);
+        iterateAll++;
+    }
+
+    return fRet;
+}
+
+void CMap::resetPlatforms()
+{
+    for (MovingPlatform* platform : platforms) {
+        platform->ResetPath();
+    }
+
+    std::list<MovingPlatform*>::iterator iter = tempPlatforms.begin(), lim = tempPlatforms.end();
+
+    while (iter != lim) {
+        delete (*iter);
+        ++iter;
+    }
+
+    tempPlatforms.clear();
+}
+
+void CMap::lockconnection(int connection)
+{
+    //Lock all warp connections
+    if (connection == -1) {
+        for (short iConnection = 0; iConnection <= maxConnection; iConnection++) {
+            warplocked[iConnection] = true;
+        }
+    } else { //otherwise just lock the one connection
+        warplocked[connection] = true;
+    }
+}
+
+WarpExit * CMap::getRandomWarpExit(int connection, int currentID)
+{
+    int indices[MAXWARPS];
+    int numIndices = 0;
+
+    WarpExit * currentWarp = NULL;
+
+    for (int k = 0; k < numwarpexits; k++) {
+        if (warpexits[k].connection == connection) {
+            if (warpexits[k].id == currentID)
+                currentWarp = &warpexits[k];
+            else
+                indices[numIndices++] = k;
+        }
+    }
+
+    if (numIndices == 0)
+        return currentWarp;
+
+    return &warpexits[indices[RANDOM_INT( numIndices)]];
+}
+
+void CMap::clearWarpLocks()
+{
+    for (short iConnection = 0; iConnection < 10; iConnection++) {
+        warplocktimer[iConnection] = 0;
+        warplocked[iConnection] = false;
+    }
+
+    for (short iWarpExit = 0; iWarpExit < numwarpexits; iWarpExit++) {
+        warpexits[iWarpExit].locktimer = 0;
+    }
+}
+
+void CMap::drawWarpLocks()
+{
+    for (int iWarpExit = 0; iWarpExit < numwarpexits; iWarpExit++) {
+        if (warplocked[warpexits[iWarpExit].connection] || warpexits[iWarpExit].locktimer > 0) {
+            rm->spr_warplock.draw(warpexits[iWarpExit].lockx, warpexits[iWarpExit].locky);
+        }
+    }
+}
+
+void CMap::update()
+{
+    //Unlock locked warps if the time is up
+    for (short iConnection = 0; iConnection <= maxConnection; iConnection++) {
+        if (warplocked[iConnection]) {
+            if (++warplocktimer[iConnection] > game_values.warplocktime) {
+                warplocked[iConnection] = false;
+                warplocktimer[iConnection] = 0;
+            }
+        }
+    }
+
+    //If warp is individually locked, then reduce lock timer
+    for (short iWarpExit = 0; iWarpExit < numwarpexits; iWarpExit++) {
+        if (warpexits[iWarpExit].locktimer > 0)
+            --warpexits[iWarpExit].locktimer;
+    }
+
+    //Animate the animated tiles
+    if (++iTileAnimationTimer >= NUM_FRAMES_BETWEEN_TILE_ANIMATION) {
+        iTileAnimationTimer = 0;
+
+        //Flip front and back buffers
+        animatedFrontmapSurface = rm->spr_frontmap[g_iCurrentDrawIndex].getSurface();
+        animatedBackmapSurface = rm->spr_backmap[g_iCurrentDrawIndex].getSurface();
+
+        g_iCurrentDrawIndex = 1 - g_iCurrentDrawIndex;
+
+        if (++iTileAnimationFrame >= NUM_FRAMES_IN_TILE_ANIMATION)
+            iTileAnimationFrame = 0;
+    }
+
+    plat::mapFrame = iTileAnimationFrame;
+
+    //If there is at least 1 animated tile, then draw its animation
+    if (iAnimatedTileCount > 0)
+        AnimateTiles(iTileAnimationTimer);
+}
+
+bool CMap::findspawnpoint(short iType, short * x, short * y, short width, short height, bool tilealigned)
+{
+    if (totalspawnsize[iType] <= 0) {
+		*x = RANDOM_INT(App::screenWidth);
+		*y = RANDOM_INT(App::screenHeight * 0.87f);
+        return true;
+    }
+
+    int spawnarea = RANDOM_INT(totalspawnsize[iType]);
+
+    int currentsize = 0;
+    for (int m = 0; m < numspawnareas[iType]; m++) {
+        currentsize += spawnareas[iType][m].size;
+
+        if (spawnarea >= currentsize)
+            continue;
+
+        short areawidth = (spawnareas[iType][m].width << 5) + TILESIZE;
+        short areaheight = (spawnareas[iType][m].height << 5) + TILESIZE;
+
+        if (width > areawidth || height > areaheight)
+            continue;
+
+        if (tilealigned) {
+            short xoffset = spawnareas[iType][m].width;
+            short yoffset = spawnareas[iType][m].height;
+
+            if (xoffset > 0)
+                xoffset = (short)RANDOM_INT(xoffset);
+
+            if (yoffset > 0)
+                yoffset = (short)RANDOM_INT(yoffset);
+
+            *x = (xoffset << 5) + (spawnareas[iType][m].left << 5) + (TILESIZE >> 1) - (width >> 1);
+            *y = (yoffset << 5) + (spawnareas[iType][m].top << 5) + (TILESIZE >> 1) - (height >> 1);
+        } else {
+            short xoffset = areawidth - width - 2;
+            short yoffset = areaheight - height - 2;
+
+            if (xoffset > 0)
+                xoffset = (short)RANDOM_INT(xoffset) + 1;
+
+            if (yoffset > 0)
+                yoffset = (short)RANDOM_INT(yoffset) + 1;
+
+            *x = xoffset + (spawnareas[iType][m].left << 5);
+            *y = yoffset + (spawnareas[iType][m].top << 5);
+        }
+
+        break;
+    }
+    //Check to see if we are spawning into a platform
+    for (MovingPlatform* platform : platforms) {
+        if (platform->IsInNoSpawnZone(*x, *y, width, height))
+            return false;
+    }
+
+    //Check to see if we are spawning into a temporary (falling) platform
+    std::list<MovingPlatform*>::iterator iterateAll = tempPlatforms.begin(), lim = tempPlatforms.end();
+    while (iterateAll != lim) {
+        if ((*iterateAll)->IsInNoSpawnZone(*x, *y, width, height))
+            return false;
+
+        iterateAll++;
+    }
+
+    return true;
+}
+
+void CMap::AddPermanentPlatform(MovingPlatform * platform)
+{
+    platforms.emplace_back(platform);
+    platformdrawlayer[platform->iDrawLayer].push_back(platform);
+}
+
+void CMap::AddTemporaryPlatform(MovingPlatform * platform)
+{
+    tempPlatforms.push_back(platform);
+}
+
+bool CMap::IsInPlatformNoSpawnZone(short x, short y, short width, short height)
+{
+    for (MovingPlatform* platform : platforms) {
+        if (platform->IsInNoSpawnZone(x, y, width, height))
+            return true;
+    }
+
+    std::list<MovingPlatform*>::iterator iterateAll = tempPlatforms.begin(), lim = tempPlatforms.end();
+    while (iterateAll != lim) {
+        if ((*iterateAll)->IsInNoSpawnZone(x, y, width, height))
+            return true;
+
+        iterateAll++;
+    }
+
+    return false;
+}
+
+void CMap::drawfrontlayer()
+{
+    for (int k = 0; k < numdrawareas; k++)
+        rm->spr_frontmap[g_iCurrentDrawIndex].draw(drawareas[k].x, drawareas[k].y, drawareas[k]);
+
+    //Draw gaps in pink for debugging
+    /*
+    for (short i = 0; i < MAPHEIGHT; i++)
+    {
+    	for (short j = 0; j < MAPWIDTH; j++)
+    	{
+            if (mapdatatop[j][i].iType == TileType::gap)
+    		{
+    			SDL_Rect r = {j << 5, i << 5, TILESIZE, TILESIZE};
+    			SDL_FillRect(blitdest, &r, SDL_MapRGB(blitdest->format, 255, 0, 255));
+    		}
+    	}
+    }*/
+}
+
+bool CMap::checkforwarp(short iData1, short iData2, short iData3, short iDirection)
+{
+    Warp * warp1 = NULL;
+    Warp * warp2 = NULL;
+
+    if (iDirection == 0 || iDirection == 2) {
+        warp1 = warp(iData1, iData3);
+        warp2 = warp(iData2, iData3);
+    } else {
+        warp1 = warp(iData1, iData2);
+        warp2 = warp(iData1, iData3);
+    }
+
+    return warp1->direction == warp2->direction
+        && warp1->id == warp2->id
+        && warp1->direction == iDirection
+        && !warplocked[warp1->connection]
+        && warpexits[warp1->id].locktimer <= 0;
+}
+
+void CMap::optimize()
+{
+    for (int j = 0; j < MAPHEIGHT; j++) {
+        for (int i = 0; i < MAPWIDTH; i++) {
+            for (int m = 1; m < MAPLAYERS; m++) {
+                TilesetTile * tile = &mapdata[i][j][m];
+                TileType type = g_tilesetmanager->tileset(tile->iID)->tileType(tile->iCol, tile->iRow);
+                if (type != TileType::NonSolid && type != TileType::Gap && type != TileType::SolidOnTop) {
+                    for (int k = m - 1; k >= 0; k--) {
+                        TilesetTile * compareTile = &mapdata[i][j][k];
+                        if (compareTile->iID == TILESETNONE) {
+                            TilesetTile * fromTile = &mapdata[i][j][k + 1];
+                            compareTile->iID = fromTile->iID;
+                            compareTile->iCol = fromTile->iCol;
+                            compareTile->iRow = fromTile->iRow;
+
+                            fromTile->iID = TILESETNONE;
+                            fromTile->iCol = 0;
+                            fromTile->iRow = 0;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,97 +1,100 @@
-"""Two linked consoles play the real ROM through its own menus with real key
-presses: room, characters, a match to the end, a rematch, one player leaving.
-Pictures go to builds/shots/.   python tools/emu/wireless_test.py"""
-import random, sys, time
-from pathlib import Path
-sys.path.insert(0, str(Path(__file__).parent))
-from dsemu import Emu, ROOT
-import game_test as g
-from game_test import MENU, HELP, SEARCH, ROOM, MATCH, check, probe, wait
+"""Two linked consoles: both restart, then run menus and matches in lockstep.
+  python tools/emu/wireless_test.py [seconds of play]"""
+import random, struct, sys, time
+import dsemu, try_ as t
 
-SHOTS = ROOT / "builds/shots"
-NONE = 0xFFFFFFFF
+STEPS = ["Off", "Choose", "Host", "Join", "Settings", "Playing", "Ended"]
+failed = []
 
 
-def pair(e, name):
-    for i in (0, 1):
-        e[i].shot(SHOTS / f"net_{name}{i}.png")
+def link(c):
+    tick, step, stalls = struct.unpack("<3I", c.peek("gProbe", 12, 112))
+    return tick, STEPS[step], stalls
 
 
-def play(e, seconds):
-    """The host runs and jumps about; the guest keeps walking onto the left
-    pipe, where the piranha plant ends the match in a minute or so."""
-    end, n = time.time() + seconds, 0
+def check(ok, what):
+    print(("ok    " if ok else "FAIL  ") + what, flush=True)
+    if not ok: failed.append(what)
+
+
+def wait(c, step, seconds=20):
+    end = time.time() + seconds
     while time.time() < end:
-        a = random.choice(["LEFT", "RIGHT"])
-        p = probe(e[1])
-        if p["winner"] != NONE or p["screen"] != MATCH:
-            return
-        off = 229 - p["x1"]
-        e[0].down(a, *random.choice([["A"], ["A", "Y"], []]))
-        if abs(off) > 14:
-            e[1].tap("RIGHT" if off > 0 else "LEFT", hold=min(.6, abs(off) / 260), after=.15)
-        else:
-            time.sleep(.4)
-        e[0].up(a, "A", "Y")
-        n += 1
-        if n % 20 == 0:
-            pair(e, "play")
+        if link(c)[1] == step: return True
+        time.sleep(0.1)
+    return False
+
+
+def same(a, b):
+    """The digests of the ticks that both consoles have, of the last thousand."""
+    ta, tb = link(a)[0], link(b)[0]
+    da, db = (struct.unpack("<1024I", c.peek("gTrace", 4096)) for c in (a, b))
+    ticks = range(max(ta, tb) - 900, min(ta, tb))
+    return sum(da[n & 1023] != db[n & 1023] for n in ticks if n > 0), min(ta, tb)
+
+
+def linked(e):
+    """Both consoles from the title into the linked main menu."""
+    a, b = e[0], e[1]
+    for c in (a, b):
+        while t.probe(c)["ticks"] < 3: time.sleep(0.2)
+    for c in (a, b):                                   # title, then "Multiplayer"
+        c.tap("A"); time.sleep(1.5)
+        c.tap("DOWN"); c.tap("DOWN"); c.tap("A"); time.sleep(0.3)
+    check(wait(a, "Choose") and wait(b, "Choose"), "the main menu opens the wireless room")
+    a.tap("A")
+    b.tap("DOWN"); b.tap("A")
+    check(wait(a, "Playing", 30) and wait(b, "Playing", 30), "the consoles find each other and restart together")
+    time.sleep(1)
+    return a, b
+
+
+def play(a, b, seconds, keys, what):
+    r = random.Random(5)
+    first, end = same(a, b)[1], time.time() + seconds
+    while time.time() < end:
+        for c in (a, b): c.tap(r.choice(keys), hold=r.uniform(0.05, 0.3), after=0)
+    bad, tick = same(a, b)
+    check(tick - first > 60 * seconds * 0.5 and not bad, f"{what}: {tick - first} frames in lockstep, {bad} of the last 900 differ; stalls {link(a)[2]} and {link(b)[2]}")
+    check(link(a)[1] == link(b)[1] == "Playing", "still linked")
+    check(all(t.probe(c)["state"] == GAME for c in (a, b)), "both are in the match")
+
+
+GAME = 5                                               # AppState::Game
 
 
 def main():
-    random.seed(11)
-    with Emu(consoles=2, gdb_port=4760) as e:
-        host, guest = e[0], e[1]
-        time.sleep(4)
-        for c in (host, guest):
-            c.tap("A", after=.4)
-        host.tap("DOWN"); host.tap("DOWN"); host.tap("A", after=1)
-        check(wait(host, SEARCH, 3)["screen"] == SEARCH, "a room opens")
-        for _ in range(3): guest.tap("DOWN")
-        guest.tap("A")
-        a, b = wait(host, ROOM, 10), wait(guest, ROOM, 10)
-        check(a["screen"] == ROOM and b["screen"] == ROOM, "the other console joins it")
-        for _ in range(3): guest.tap("DOWN") if _ == 0 else guest.tap("RIGHT")
-        host.tap("DOWN"); host.tap("RIGHT"); host.tap("DOWN"); host.tap("LEFT")          # Luigi, 3 lives
-        host.tap("UP"); host.tap("UP")
-        guest.tap("UP"); guest.tap("A", after=.6); pair(e, "room")
-        host.tap("A", after=1.5)
-        a, b = wait(host, MATCH, 5), wait(guest, MATCH, 5)
-        check(a["screen"] == MATCH and b["screen"] == MATCH, "the match starts on both")
-        time.sleep(4)
-
-        a, t = [probe(c) for c in (host, guest)], time.time()
-        time.sleep(15)
-        b, dt = [probe(c) for c in (host, guest)], time.time() - t
-        for i in (0, 1):
-            print(f"      console {i}: {b[i]['ticks'] - a[i]['ticks']} ticks in {b[i]['frames'] - a[i]['frames']} frames, "
-                  f"{dt:.1f} s of PC time, busiest frame {b[i]['worst']} of 263 lines")
-        check(all(b[i]["ticks"] - a[i]["ticks"] >= .97 * (b[i]["frames"] - a[i]["frames"]) for i in (0, 1)), "both run at full speed")
-
-        play(e, 300)
-        time.sleep(2)
-        a, b = probe(host), probe(guest)
-        check(a["screen"] == MATCH and a["winner"] != NONE and a["winner"] == b["winner"], "both agree on the winner")
-        check(all(a[k] == b[k] for k in ("lives0", "lives1")), f"and on the lives left ({a['lives0']} to {a['lives1']})")
-        check(a["net"] == b["net"] == 4, "no desync or lost link")
-        pair(e, "win"); time.sleep(2)
-        host.tap("A")
-        a, b = wait(host, ROOM, 5), wait(guest, ROOM, 8)
-        check(a["screen"] == ROOM and b["screen"] == ROOM, "both are back in the room")
-        time.sleep(.5); guest.tap("A", after=.6); host.tap("A", after=1)
-        a, b = wait(host, MATCH, 5), wait(guest, MATCH, 5)
-        check(a["screen"] == MATCH and b["screen"] == MATCH, "a rematch starts")
-        play(e, 20)
-        guest.tap("START", after=.3); pair(e, "leave"); guest.tap("DOWN"); guest.tap("A", after=1)
-        check(wait(guest, MENU, 4)["screen"] == MENU, "a player can leave")
-        check(wait(host, HELP, 6)["screen"] == HELP, "the other one is told")
-        time.sleep(1); pair(e, "left")
-        left, menu = (e[i].shot().crop((0, 0, 256, 192)).tobytes() for i in (0, 1))
-        check(left == menu, "with no sprites left over from the match")
-        host.tap("A"); check(wait(host, MENU, 3)["screen"] == MENU, "and returns to the menu")
-    print("FAILED: " + ", ".join(g.failed) if g.failed else "all wireless checks passed")
-    return bool(g.failed)
+    seconds = float(sys.argv[1]) if len(sys.argv) > 1 else 40
+    with dsemu.Emu(consoles=2, gdb_port=6000) as e:
+        a, b = linked(e)
+        # Start, Start, both players choose, match
+        for c, key in ((a, "A"), (a, "A"), (a, "A"), (b, "RIGHT"), (b, "A"), (a, "A"), (a, "A")):
+            c.tap(key); time.sleep(0.7)
+        time.sleep(5)
+        play(a, b, seconds, ["LEFT", "RIGHT", "A", "A", "X"], "one player each")
+        a.shot("builds/shots/w0.png"); b.shot("builds/shots/w1.png")
+        a.tap("SELECT"); time.sleep(0.5); a.tap("LEFT"); time.sleep(0.3); a.tap("A"); time.sleep(3)
+        check(all(t.probe(c)["state"] != GAME for c in (a, b)) and link(b)[1] == "Playing", "one leaves the match: both are in the menu, still linked")
+    with dsemu.Emu(consoles=2, gdb_port=6040) as e:
+        a, b = linked(e)
+        # Players: all four human; then two on each console choose with L and R
+        for key in "DOWN A RIGHT RIGHT DOWN RIGHT DOWN A UP A A".split(): a.tap(key); time.sleep(0.3)
+        time.sleep(0.5)
+        for c in (a, b):
+            for key in "LR": c.tap(key); time.sleep(0.4)
+        time.sleep(1)
+        for key in "LAA": a.tap(key); time.sleep(0.8)      # L: everybody is ready; then start
+        time.sleep(5)
+        play(a, b, seconds / 2, ["LEFT", "RIGHT", "UP", "Y", "A", "X", "L", "R"], "two players each")
+        a.shot("builds/shots/w2.png"); b.shot("builds/shots/w3.png")
+        b.gdb.halt()                                   # as if switched off
+        check(wait(a, "Ended", 15), "the other console stops: this one says so")
+        a.shot("builds/shots/w4.png")
+        a.tap("A"); time.sleep(1)
+        tick = t.probe(a)["ticks"]; time.sleep(1)
+        check(t.probe(a)["ticks"] > tick and link(a)[1] == "Off", "and goes on alone")   # w5.png: at the main menu
+        a.shot("builds/shots/w5.png")
+    sys.exit(bool(failed))
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+main()
