@@ -2,6 +2,8 @@
 #pragma once
 #include "plat/Draw.hpp"
 #include "plat/Files.hpp"
+#include "plat/Pads.hpp"
+#include "room/Room.hpp"
 #include <nds.h>
 #include <initializer_list>
 #include <string>
@@ -25,18 +27,14 @@ extern VideoStats stats;
 void initLower();
 void loadLower();                                      // once the pack is open
 void lowerFrame();                                     // looks at the game and redraws what changed
-struct MessageButton { const char* label; uint32_t key; };   // touching it is this key
-void lowerMessage(const char* title, const char* text, std::initializer_list<MessageButton> buttons = {}, int selected = 0);
+using room::MessageButton, room::Tone;
+void lowerMessage(const char* title, const char* text, std::initializer_list<MessageButton> buttons = {}, int selected = 0, Tone tone = Tone::Plain);
+void lowerWaiting(uint32_t frame);                     // on a message: something moves, the console is not stuck
 bool lowerHasMessage();
 uint32_t lowerTouch(bool down, int x, int y);          // what is touched: a pad value, or a message button's key
 void showLower();                                      // during the vertical blank
 
-// --- Room.cpp (wireless)
-uint16_t padOf(uint32_t held, uint32_t touched);                         // the console's buttons as plat::Button
-bool roomFrame(uint32_t down, uint32_t held, uint32_t touched);          // sets plat::pads; false: the game must not run a frame
-void roomTicked(uint32_t digest);                      // after every frame of the game
-uint32_t roomTick();                                   // of the linked consoles; 0: alone
-int roomStep();
+uint16_t padOf(uint32_t held, uint32_t touched);       // Console.cpp: the buttons as plat::Button
 
 // --- Audio.cpp
 void initAudio();

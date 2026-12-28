@@ -76,13 +76,15 @@ bool loadSettings(std::vector<uint8_t>& out) {
     fclose(f);
     return ok;
 }
-void saveSettings(const std::vector<uint8_t>& data) {
+bool saveSettings(const std::vector<uint8_t>& data) {
     static std::vector<uint8_t> last;                  // the game saves before every match; write changes only
-    if (!ds::storage || data == last) return;
-    if (FILE* f = fopen(ds::SETTINGS, "wb")) {
-        fwrite(data.data(), 1, data.size(), f);
-        fclose(f);
-        last = data;
-    }
+    if (!ds::storage) return false;
+    if (data == last) return true;
+    FILE* f = fopen(ds::SETTINGS, "wb");
+    if (!f) return false;
+    const bool written = fwrite(data.data(), 1, data.size(), f) == data.size();
+    if (fclose(f) || !written) { last.clear(); return false; }
+    last = data;
+    return true;
 }
 }

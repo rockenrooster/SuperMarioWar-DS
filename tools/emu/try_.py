@@ -9,6 +9,16 @@ def probe(c):
     return dict(zip(P, struct.unpack("<28I", c.peek("gProbe", 112))))
 
 
+class Watch:
+    """A console hangs if its game does not run a single tick for a while. How long all of it takes says
+    nothing: other programs may be using the PC."""
+    def __init__(self, c, seconds=60): self.c, self.seconds, self.ticks, self.since = c, seconds, None, time.time()
+    def hangs(self):
+        now = probe(self.c)["ticks"]
+        if now != self.ticks: self.ticks, self.since = now, time.time()
+        return time.time() - self.since > self.seconds
+
+
 def p95(p):
     """Upper bound of the scanlines that 95 % of the ticks stayed under."""
     n, acc = sum(p[f"h{i}"] for i in range(16)) or 1, 0
@@ -25,7 +35,7 @@ def report(p):
 def command(c, what, mode=0, map_=0, goal=0, control="0000", seed=1, note=0):
     """Gives the ROM an order and waits until it is carried out."""
     c.poke("gCommand", struct.pack("<iiii4iIi", what, mode, map_, goal, *(int(x) for x in control), seed, note))
-    end = time.time() + 30
+    end = time.time() + 120
     while struct.unpack("<i", c.peek("gCommand", 4))[0]:
         if time.time() > end: raise SystemExit("the console does not react")
         time.sleep(0.05)

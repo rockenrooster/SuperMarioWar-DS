@@ -20,4 +20,9 @@ extern Load load, worst;
 struct Cut { int16_t x, y, w, h; auto operator<=>(const Cut&) const = default; };
 extern std::vector<std::set<Cut>> cuts;                // by picture number; filled if recording
 extern bool recording;
+
+// Heap.cpp: what is allocated now; and from where since heapTrace(), one block a line.
+extern long long heapBytes, heapBlocks;
+void heapTrace();
+void heapReport(const char* file);
 }

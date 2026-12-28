@@ -109,9 +109,10 @@ int main() {
         readScript();
         if (standing) { ds::audioFrame(); ds::waitBlank(); continue; }
         if (scripted) plat::linkRequested();           // random test buttons may choose "Multiplayer" and "Exit"
-        else if (!ds::roomFrame(down, held, touched)) {        // the wireless room, or waiting for the other console
+        else if (!room::roomFrame(down, held, touched)) {        // the wireless room, or waiting for the other console
             behind = 0;
-            gProbe.linkStep = ds::roomStep();
+            gProbe.frames = ds::blanks;
+            gProbe.linkStep = room::roomStep();
             DC_FlushRange(const_cast<Probe*>(&gProbe), sizeof(Probe));
             ds::audioFrame();
             ds::waitBlank();
@@ -122,8 +123,15 @@ int main() {
         // Late by a frame: this tick runs without a picture, so that the game keeps its speed.
         ds::skipDrawing = behind > 0;
         game_frame();
-        if (game_finished()) { if (!scripted) break; game_continue(); }   // "Exit"
-        ds::roomTicked(game_digest());
+        if (game_finished()) {                         // "Exit"
+            if (!scripted) {
+                ds::lowerMessage("Goodbye", "\nYou can switch\nthe console off.");
+                ds::waitBlank();
+                break;
+            }
+            game_continue();
+        }
+        room::roomTicked(game_digest());
         ds::lowerFrame();
         const uint32_t work = lineClock() - start;
 
@@ -134,8 +142,8 @@ int main() {
         gProbe.frames = ds::blanks;
         gProbe.digest = game_digest();
         gProbe.state = game_state();
-        gProbe.linkTick = ds::roomTick();
-        gProbe.linkStep = ds::roomStep();
+        gProbe.linkTick = room::roomTick();
+        gProbe.linkStep = room::roomStep();
         gProbe.linkStalls = smw::net::stats().stalls;
         if (gProbe.linkTick) { gTrace[gProbe.linkTick & 1023] = gProbe.digest; DC_FlushRange(&gTrace[gProbe.linkTick & 1023], 4); }
         if (!gProbe.linkTick && gProbe.ticks <= 1024) gTrace[gProbe.ticks - 1] = gProbe.digest;

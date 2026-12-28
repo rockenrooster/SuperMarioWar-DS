@@ -11,7 +11,7 @@ include $(DEVKITARM)/ds_rules
 TARGET  := SuperMarioWar
 BUILD   := build
 # The original's code; what replaces SDL and files; the DS part
-SOURCES := $(shell find game src/plat src/ds src/net -type d 2>/dev/null)
+SOURCES := $(shell find game src/plat src/ds src/net src/room -type d 2>/dev/null)
 
 ifneq ($(BUILD),$(notdir $(CURDIR)))
 export TOPDIR := $(CURDIR)

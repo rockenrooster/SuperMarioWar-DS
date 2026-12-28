@@ -33,10 +33,13 @@ of the Smash 64 DS port (interpreter, DS mode):
 - **Menus.** 48 sessions of random buttons through menus, tournaments, all 12 tours and 12 of the 15 worlds
   end in the same state as on the PC, with the same pictures (`menus_test.py`).
 - **Two people on one console,** and the stylus: menus, pause, leaving (`share_test.py`).
+- **What the menus say** after something was done, alone and linked (`feedback` in `tests/run.py`).
 - **Settings** survive switching off, on an emulated memory card (`save_test.py`).
-- **Wireless.** Two emulated consoles find each other, restart together and play in lockstep
-  without a difference, with one and with two people on each. One leaves the match, or is
+- **Wireless.** Two emulated consoles find each other, restart together, say so, and play in lockstep
+  without a difference, with one and with two people on each. One leaves the match or the room, or is
   switched off: the other notices (`wireless_test.py`).
+
+The Android version has its own list in [ANDROID.md](ANDROID.md).
 
 On the PC (`python tests/run.py`): all maps and 96 random sessions with address and undefined
 behaviour checks, a restart that plays like a fresh start, and the wireless protocol over a
@@ -83,8 +86,11 @@ simulated lossy link.
   drops through a ledge.
 - Music is one channel at 32 kHz, sounds are at 22 kHz.
 - Spotlights have hard, straight-edged steps two pixels high.
+- Changed options are saved when you go back to the main menu, not only before the next match.
+- In the menus of a tournament or world, two people on one DS take turns with all of its buttons;
+  up to 2.1 the second one's turn could not be played.
 - B in the main menu does nothing; the original's Escape key ends the program there. "Exit"
-  still does.
+  still does, after a question.
 - Changes to the player's map filters are saved with the settings, not in the filter files.
 
 - The clock of the modes that have one is large, in the middle of the upper edge.
@@ -96,6 +102,8 @@ simulated lossy link.
 They would have crashed the DS, or let two linked consoles drift apart:
 
 - The computer players recognise objects by a number that nothing ever set.
+- Memory that was never freed: the stages of every world that was shown (12 KB for each match on the DS), a list of
+  the scoreboard, and what a computer player notes while it stares at a goal. `leaks` in `tests/run.py` watches this.
 - Reads past the ends of the map's tables next to the left and right edge.
 - Objects that are carried when a match ends touched their deleted owner.
 - The boss minigame's cards wrote into another mode's variables.

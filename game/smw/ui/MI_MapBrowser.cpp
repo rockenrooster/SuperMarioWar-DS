@@ -100,6 +100,14 @@ MenuCodeEnum MI_MapBrowser::SendInput(CPlayerInput * playerInput)
             continue;
         if (tap.iAction == CPlayerInput::TAP_BACK)
             return MENU_CODE_MAP_BROWSER_EXIT;
+        if (tap.iAction == CPlayerInput::TAP_LEFT || tap.iAction == CPlayerInput::TAP_RIGHT) {
+            const short iPages = (iMapCount + 8) / 9;
+            iPage = (iPage + (tap.iAction == CPlayerInput::TAP_RIGHT ? 1 : iPages - 1)) % iPages;
+            iSelectedRow = iSelectedCol = 0;
+            iSelectedIndex = iPage * 9;
+            LoadPage(iPage, iType == 1);
+            return MENU_CODE_NONE;
+        }
         if (tap.iCell < 9 && tap.iCell + iPage * 9 < iMapCount) {
             iSelectedRow = tap.iCell / 3;
             iSelectedCol = tap.iCell % 3;

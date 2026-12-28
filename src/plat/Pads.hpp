@@ -19,6 +19,15 @@ constexpr uint16_t tap(unsigned cell, unsigned action) {   // 0..127, 0..7
 constexpr unsigned tapped(uint16_t pad) { return (pad & 15) | (pad >> 6 & 63) << 4; }
 constexpr int MAX_CONSOLES = 4;
 extern uint16_t pads[MAX_CONSOLES];                    // held buttons
-extern int consoles;                                   // how many take part; 1: not linked
+extern int consoles;                                   // how many pads there are: linked DSes, or a phone's controllers
+extern bool linked;                                    // they are two machines in a wireless room
 extern int thisConsole;
+extern int extraPads;                                  // a phone's controllers
+int seats();                                           // people who can play on them
+#ifdef __ANDROID__
+constexpr bool PHONE = true;                           // touch, whole pads for everybody
+#else
+constexpr bool PHONE = false;                          // two people can share the buttons of a DS
+#endif
+extern char otherName[11];                              // the other console's owner, while linked
 }

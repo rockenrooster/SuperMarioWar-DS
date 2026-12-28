@@ -4,6 +4,7 @@
 #include "ResourceManager.h"
 #include "input.h"
 #include "plat/Draw.hpp"
+#include "plat/Pads.hpp"
 #include "uicontrol.h"
 
 #include <cassert>
@@ -13,6 +14,44 @@ extern short LookupTeamID(short id);
 extern CGameValues game_values;
 extern CResourceManager* rm;
 
+
+//The console of a human player, as in CPlayerInput::Update; -1: the computer's
+static int ConsoleOf(int iPlayer)
+{
+    if (game_values.playercontrol[iPlayer] != 1)
+        return -1;
+    int iHumans = 0;
+    for (int i = 0; i < iPlayer; i++)
+        iHumans += game_values.playercontrol[i] == 1;
+    return iHumans % plat::consoles;
+}
+
+bool ui_here(int iPlayer) { return plat::linked ? ConsoleOf(iPlayer) == plat::thisConsole : ConsoleOf(iPlayer) >= 0; }
+
+std::string ui_who(int iPlayer)
+{
+    const int iConsole = ConsoleOf(iPlayer);
+    if (!plat::linked || iConsole < 0)
+        return "Player " + std::to_string(iPlayer + 1);
+    return iConsole == plat::thisConsole ? "You" : plat::otherName;
+}
+
+std::string ui_whoseTurn(int iTeam, const char* szDoes)
+{
+    if (iTeam < 0)
+        return {};
+    int iHere = 0, iChooser = -1;
+    for (int i = 0; i < MAX_PLAYERS; i++)
+        iHere += ui_here(i);
+    for (int i = 0; i < game_values.teamcounts[iTeam]; i++) {
+        const int iPlayer = game_values.teamids[iTeam][i];
+        if (ui_here(iPlayer))
+            return iHere > 1 ? "Player " + std::to_string(iPlayer + 1) + " " + szDoes : "";
+        if (ConsoleOf(iPlayer) >= 0)
+            iChooser = iPlayer;
+    }
+    return (iChooser < 0 ? "The computer" : ui_who(iChooser)) + " " + szDoes + "...";
+}
 
 void UI_Menu::AddControl(UI_Control* control, UI_Control* up, UI_Control* down, UI_Control* left, UI_Control* right)
 {
@@ -157,12 +196,18 @@ std::string UI_Menu::Title() const
             return *title;
         }
     }
-    return "Super Mario War DS";
+    return plat::PHONE ? "Super Mario War" : "Super Mario War DS";
 }
 
 const char* UI_Menu::Hint() const
 {
-    return m_currentFocus && !m_dialog[0] ? m_currentFocus->Hint() : nullptr;
+    if (m_dialog[0])
+        return nullptr;
+    static std::string turn;
+    turn = ui_whoseTurn(iControllingTeam);
+    if (!turn.empty())
+        return turn.c_str();
+    return m_currentFocus ? m_currentFocus->Hint() : nullptr;
 }
 
 void UI_Menu::BeginDialog(std::string title, UI_Control* yes, UI_Control* no)

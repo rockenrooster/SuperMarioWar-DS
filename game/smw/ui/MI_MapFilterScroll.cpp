@@ -15,7 +15,7 @@ MI_MapFilterScroll::MI_MapFilterScroll(gfxSprite* nspr, short x, short y, short 
 
 void MI_MapFilterScroll::Add(std::string name, short icon)
 {
-    items.push_back(new MFS_ListItem(std::move(name), icon, false));
+    items.emplace_back(std::move(name), icon, false);
 }
 
 MenuCodeEnum MI_MapFilterScroll::Modify(bool modify)
@@ -43,16 +43,16 @@ void MI_MapFilterScroll::Cells(std::vector<UI_Cell>& cells)
         cell.control = this;
         cell.part = i;
         cell.selected = i == iIndex;
-        cell.on = items[i]->fSelected;
-        cell.icon = ICON_FILTER + items[i]->iIcon;
-        cell.label = items[i]->sName;
+        cell.on = items[i].fSelected;
+        cell.icon = ICON_FILTER + items[i].iIcon;
+        cell.label = items[i].sName;
         cells.push_back(std::move(cell));
     }
 }
 
 void MI_MapFilterScroll::Switch()
 {
-    items[iIndex]->fSelected = !items[iIndex]->fSelected;
+    items[iIndex].fSelected = !items[iIndex].fSelected;
     game_values.pfFilters[iIndex] = !game_values.pfFilters[iIndex];
 }
 

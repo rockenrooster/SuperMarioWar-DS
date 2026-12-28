@@ -4,13 +4,14 @@
 #include "ui/MI_Button.h"
 #include "ui/MI_Image.h"
 #include "ui/MI_Text.h"
+#include "plat/Pads.hpp"
 
 extern CResourceManager* rm;
 
 UI_PlayerControlsSelectMenu::UI_PlayerControlsSelectMenu()
     : UI_Menu()
 {
-    miPlayer1ControlsButton = new MI_Button(&rm->spr_selectfield, 120, 140, "One Player on This DS", 400, TextAlign::CENTER);
+    miPlayer1ControlsButton = new MI_Button(&rm->spr_selectfield, 120, 140, plat::PHONE ? "Controller Buttons" : "One Player on This DS", 400, TextAlign::CENTER);
     miPlayer1ControlsButton->SetCode(MENU_CODE_TO_PLAYER_1_CONTROLS);
 
     miPlayer2ControlsButton = new MI_Button(&rm->spr_selectfield, 120, 180, "Two on This DS: Left Side", 400, TextAlign::CENTER);
@@ -18,6 +19,10 @@ UI_PlayerControlsSelectMenu::UI_PlayerControlsSelectMenu()
 
     miPlayer3ControlsButton = new MI_Button(&rm->spr_selectfield, 120, 220, "Two on This DS: Right Side", 400, TextAlign::CENTER);
     miPlayer3ControlsButton->SetCode(MENU_CODE_TO_PLAYER_3_CONTROLS);
+
+    //Everybody on a phone has a whole controller, and they are all set alike
+    miPlayer2ControlsButton->setVisible(!plat::PHONE);
+    miPlayer3ControlsButton->setVisible(!plat::PHONE);
 
     miPlayerControlsBackButton = new MI_Button(&rm->spr_selectfield, 544, 432, "Back", 80, TextAlign::CENTER);
     miPlayerControlsBackButton->SetCode(MENU_CODE_TO_MAIN_MENU);

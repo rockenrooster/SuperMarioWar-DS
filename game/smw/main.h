@@ -21,6 +21,7 @@ struct DirectMatch {
 void game_direct(const DirectMatch& match);
 int game_mapCount();
 const char* game_mapName(int map);
+void game_chime(bool good);  ///< something happened outside of the menus: linked, or no longer
 unsigned game_digest();  ///< of everything the rules depend on; equal on linked consoles
 
 void game_mapSummary();  ///< prints which automatic filters each map matches (the pack's maps/cache)

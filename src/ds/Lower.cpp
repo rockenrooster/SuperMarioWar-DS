@@ -127,7 +127,7 @@ void button(int x, int y, int w, int h, const char* label, bool selected, bool p
 enum class Page { None, Menu, Match, CloseMatch, Message } page = Page::None;
 struct Panel { uint32_t shown; bool drawn; } panels[4];
 char heading[48];
-struct Message { std::string title, text; std::vector<MessageButton> buttons; int selected; } message;
+struct Message { std::string title, text; std::vector<MessageButton> buttons; int selected; Tone tone; } message;
 
 // A character at its full size, 32 x 32.
 void portrait(int slot, int skin, int colour, int x, int y) {
@@ -397,7 +397,7 @@ int heightOf(UI_Cell::Kind k) {
 }
 bool same(const UI_Cell& a, const UI_Cell& b) {
     return a.kind == b.kind && a.selected == b.selected && a.on == b.on && a.left == b.left && a.right == b.right && a.icon == b.icon && a.level == b.level
-        && a.label == b.label && a.value == b.value && a.player == b.player;
+        && a.label == b.label && a.value == b.value && a.owner == b.owner && a.player == b.player;
 }
 
 // A choice: "< value >" in the right half, the arrows always at the same place.
@@ -476,6 +476,7 @@ void drawCell(const Shown& s, bool pressed) {
         if (game_values.randomskin[c.player]) text(large, s.x + 16, s.y + 9, "?", YELLOW);
         else portraitOf(c.player, s.x + 5, s.y + 5);
         icon(s.x + 41, s.y + 6, ICON_NUMBER + colour * 4 + c.player);
+        text(small, s.x + 60, s.y + 6, c.owner.c_str(), YELLOW, right - 3);
         text(small, s.x + 41, s.y + 25, c.value.c_str(), c.on ? YELLOW : WHITE, right - 3);
         text(small, s.x + 6, s.y + 51, c.label.c_str(), WHITE, right - 3);
         return;
@@ -522,8 +523,10 @@ void menuPage(UI_Page& now, bool fresh) {
             if (n >= shown.size() || shown[n].cell.kind != now.cells[lines[l].cell + k].kind || shown[n].cell.joined != now.cells[lines[l].cell + k].joined) { all = true; break; }
     if (!all && n != shown.size()) all = true;
 
-    const std::string hint = hintFor(now);
+    const std::string hint = now.notice.empty() ? hintFor(now) : now.notice;
+    const uint8_t hintColour = now.notice.empty() ? 0 : now.alert ? RED_DARK : GREEN_DARK;
     static std::string hintShown;
+    static uint8_t hintColourShown;
     static uint32_t heldShown;
     if (all) {
         firstCell = lines.empty() ? 0 : lines[first].cell;
@@ -532,6 +535,8 @@ void menuPage(UI_Page& now, bool fresh) {
         fill(0, 0, 256, 22, NAVY);
         fill(0, 21, 256, 1, BLUE);
         centred(small, now.back ? 138 : 128, 3, now.title.c_str(), YELLOW);
+        if (plat::linked)                        // linked: like the bars of a radio, on every page
+            for (int k = 0; k < 4; ++k) { fill(234 + k * 5, 14 - k * 3, 4, 5 + k * 3, BLACK); fill(234 + k * 5, 14 - k * 3, 3, 4 + k * 3, GREEN); }
         hits.clear();
         if (now.back) {
             panel(2, 1, 34, 19, BLUE, BLUE_DARK);
@@ -579,9 +584,11 @@ void menuPage(UI_Page& now, bool fresh) {
             }
             hits.push_back({ s.x, s.y, std::max(s.w, 45), s.h, tapOf(i, CPlayerInput::TAP_CELL) });
         }
-    if (hint != hintShown || all) {
+    if (hint != hintShown || hintColour != hintColourShown || all) {
         hintShown = hint;
-        restore(0, 174, 256, 18);
+        hintColourShown = hintColour;
+        if (hintColour) fill(0, 174, 256, 18, hintColour);
+        else restore(0, 174, 256, 18);
         centred(small, 128, 175, hint.c_str(), WHITE);
     }
     heldShown = held;
@@ -591,7 +598,8 @@ void menuPage(UI_Page& now, bool fresh) {
 void messagePage() {
     restore(0, 0, 256, 192);
     panel(8, 8, 240, 176, BLUE, NAVY);
-    centred(small, 128, 16, message.title.c_str(), YELLOW);
+    if (message.tone != Tone::Plain) fill(11, 11, 234, 24, message.tone == Tone::Good ? GREEN_DARK : RED_DARK);
+    centred(small, 128, 16, message.title.c_str(), message.tone == Tone::Plain ? YELLOW : WHITE);
     hits.clear();
     int y = 40;
     std::string line;
@@ -626,12 +634,16 @@ void loadLower() {
     lowerFrame();
     showLower();
 }
-void lowerMessage(const char* title, const char* words, std::initializer_list<MessageButton> buttons, int selected) {
+void lowerMessage(const char* title, const char* words, std::initializer_list<MessageButton> buttons, int selected, Tone tone) {
     if (page == Page::CloseMatch) newColours = picture.data();
-    message = { title, words, buttons, selected };
+    message = { title, words, buttons, selected, tone };
     page = title[0] ? Page::Message : Page::None;
     held = 0;
     if (title[0]) messagePage();
+}
+void lowerWaiting(uint32_t frame) {
+    if (page != Page::Message || frame % 16) return;
+    for (int k = 0; k < 4; ++k) fill(102 + k * 14, 132, 10, 6, frame / 16 % 4 == static_cast<uint32_t>(k) ? YELLOW : BLUE_DARK);
 }
 uint32_t lowerTouch(bool down, int x, int y) {
     if (!down) { penDown = false; held = 0; return 0; }

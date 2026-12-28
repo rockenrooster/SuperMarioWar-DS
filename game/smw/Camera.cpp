@@ -40,7 +40,7 @@ void Camera::Reset()
         if (iHumans++ % plat::consoles == plat::thisConsole && iHere++ == 0)
             iPlayer = i;
     }
-    fClose = iHere == 1;
+    fClose = !plat::PHONE && iHere == 1;
     fSnap = true;
     iExactLeft = (640 - WIDTH) / 2 * 16;
     iExactTop = (480 - HEIGHT) / 2 * 16;

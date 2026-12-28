@@ -9,8 +9,16 @@ namespace {
 constexpr int ASCII_FIRST_PRINTABLE = 33;
 // Letters are shown pixel for pixel on the DS; one of its pixels is 2.5 of the game's.
 constexpr int SPACE = 5;
+#ifdef __ANDROID__
+// A phone has finer pixels: there it is 2, as for the pictures of the original at twice their size.
+constexpr int toGame(int px) { return px * 2; }
+constexpr int widthToGame(int px) { return px * 2; }
+constexpr int toDs(int v) { return (v + 1001) / 2 - 500; }
+#else
 constexpr int toGame(int px) { return px * 5 / 2; }
+constexpr int widthToGame(int px) { return (px * 5 + 1) / 2; }
 constexpr int toDs(int v) { return (v * 2 + 1002) / 5 - 200; }
+#endif
 } // namespace
 
 
@@ -84,5 +92,5 @@ int gfxFont::getWidth(std::string_view text) const
         else if (idx < m_glyph_areas.size())
             width += m_glyph_areas[idx].w - 1;
     }
-    return (width * 5 + 1) / 2;
+    return widthToGame(width);
 }

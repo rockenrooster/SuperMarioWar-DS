@@ -8,6 +8,7 @@
 #include "GSGameplay.h"
 #include "eyecandy.h"
 #include "path.h"
+#include "plat/Pads.hpp"
 #include "ResourceManager.h"
 
 extern SDL_Surface* screen;
@@ -204,7 +205,7 @@ void SplashScreenState::update()
         rm->menu_font_large.drawCentered(App::screenWidth/2, 280, "Loading...");
     } else if (state == 8) {
 //            _load_drawmsg("Press Any Key To Continue");
-        rm->menu_font_large.drawCentered(App::screenWidth/2, 280, "Press A");
+        rm->menu_font_large.drawCentered(App::screenWidth/2, 280, plat::PHONE ? "Touch" : "Press A");
 
         eyecandy[2].cleanDeadObjects();
         eyecandy[2].update();

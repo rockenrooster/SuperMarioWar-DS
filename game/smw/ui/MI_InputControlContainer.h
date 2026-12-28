@@ -49,6 +49,7 @@ class MI_InputControlContainer : public UI_Control
 		void Draw();
 		void Cells(std::vector<UI_Cell>& cells) override;
 		const std::string* Title() const override;
+		const char* Hint() const override;
 
 		MenuCodeEnum SendInput(CPlayerInput * playerInput);
 		MenuCodeEnum Modify(bool modify);

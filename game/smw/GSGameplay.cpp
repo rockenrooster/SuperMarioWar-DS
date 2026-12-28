@@ -25,6 +25,7 @@
 #include "gamemodes/MiniBoss.h"
 #include "gamemodes/Tag.h"
 #include "objects/MysteryMushroomTempPlayer.h"
+#include "plat/Pads.hpp"
 #include "objects/carriable/CO_KuriboShoe.h"
 #include "objects/carriable/CO_Shell.h"
 #include "objects/carriable/CO_Spike.h"
@@ -1179,6 +1180,7 @@ void drawExitPauseDialog()
 
 extern CGM_Bonus* bonushousemode;
 static bool fPauseExit;  //"Exit" is selected in the pause dialog
+static short iPausePlayer;  //who opened it
 bool IsExitAllowed();
 
 bool GameplayState::page(UI_Page& page) const
@@ -1197,12 +1199,12 @@ bool GameplayState::page(UI_Page& page) const
         page.cells.push_back(std::move(cell));
     };
     if (game_values.flags.exitinggame) {
-        page.title = "Leave the Match?";
+        page.title = plat::linked ? ui_who(iPausePlayer) + ": Leave the Match?" : "Leave the Match?";
         add("Yes", game_values.flags.exityes);
         add("No", !game_values.flags.exityes);
         page.cells[1].joined = true;
     } else {
-        page.title = "Pause";
+        page.title = plat::linked ? ui_who(iPausePlayer) + " paused" : "Pause";
         add("Go On", !fPauseExit);
         if (IsExitAllowed())
             add("Leave the Match", fPauseExit);
@@ -1614,6 +1616,7 @@ bool updateExitPauseDialog(short iCountDownState) // true on exit
                 if (fChosen) {
                     game_values.flags.pausegame = false;
                     game_values.flags.exitinggame = fPauseExit && IsExitAllowed();
+                    iPausePlayer = iPlayer;
                     game_values.playerInput.ResetKeys();
                     ifSoundOnPlay(rm->sfx_pause);
                     break;
@@ -1628,6 +1631,7 @@ bool updateExitPauseDialog(short iCountDownState) // true on exit
 
                     if (game_values.flags.pausegame) {
                         fPauseExit = false;
+                        iPausePlayer = iPlayer;
                         //Stop the pwings sound if it is on
                         if (rm->sfx_flyingsound.isPlaying())
                             rm->sfx_flyingsound.stop();
@@ -1655,6 +1659,7 @@ bool updateExitPauseDialog(short iCountDownState) // true on exit
                 } else {
                     if (!game_values.flags.pausegame && !game_values.flags.exitinggame) {
                         game_values.flags.exitinggame = true;
+                        iPausePlayer = iPlayer;
                         //ifsoundonpause(rm->sfx_invinciblemusic);
                         //ifsoundonpause(rm->sfx_slowdownmusic);
 
@@ -1675,6 +1680,8 @@ bool updateExitPauseDialog(short iCountDownState) // true on exit
 
                 if (playerKeys->menu_select.fPressed || playerKeys->menu_cancel.fPressed || tap.fPressed) {
                     if (game_values.flags.exityes) {
+                        if (plat::linked)
+                            ui_notice(ui_who(iPlayer) + " left the match");
                         CleanUp();
                         game_values.flags.exitinggame = false;
                         game_values.flags.exityes = false;

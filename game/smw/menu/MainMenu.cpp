@@ -4,6 +4,7 @@
 #include "ui/MI_Button.h"
 #include "ui/MI_Image.h"
 #include "ui/MI_PlayerSelect.h"
+#include "plat/Pads.hpp"
 
 extern CResourceManager* rm;
 
@@ -30,7 +31,7 @@ UI_MainMenu::UI_MainMenu()
     miOptionsButton = new MI_Button(&rm->spr_selectfield, 120, 362, "Options", 400);
     miControlsButton = new MI_Button(&rm->spr_selectfield, 120, 402, "Controls", 400);
 #else
-    miMultiplayerButton = new MI_Button(&rm->spr_selectfield, 120, 322, "Wireless Play", 400);
+    miMultiplayerButton = new MI_Button(&rm->spr_selectfield, 120, 322, plat::linked ? "Leave the Room" : "Wireless Play", 400);
     miMultiplayerButton->SetCode(MENU_CODE_TO_NET_SERVERS_MENU);
 
     miOptionsButton = new MI_Button(&rm->spr_selectfield, 120, 362, "Options", 200);
@@ -44,7 +45,8 @@ UI_MainMenu::UI_MainMenu()
     miExitButton = NULL;
 #else
     miExitButton = new MI_Button(&rm->spr_selectfield, 120, 402, "Exit", 640 * 0.625f);
-    miExitButton->SetCode(MENU_CODE_EXIT_APPLICATION);
+    miExitButton->SetCode(MENU_CODE_EXIT_ASK);
+    miExitButton->setVisible(!plat::linked);  //it would end the game on both
 #endif
 
 #ifndef __EMSCRIPTEN__
@@ -71,4 +73,38 @@ UI_MainMenu::UI_MainMenu()
 
     AddNonControl(miSMWTitle);
     // AddNonControl(miSMWVersionText);
+
+    miLeaveYesButton = new MI_Button(&rm->spr_selectfield, 235, 250, "Yes", 80, TextAlign::CENTER);
+    miLeaveYesButton->setVisible(false);
+    miLeaveNoButton = new MI_Button(&rm->spr_selectfield, 325, 250, "No", 80, TextAlign::CENTER);
+    miLeaveNoButton->SetCode(MENU_CODE_LEAVE_NO);
+    miLeaveNoButton->setVisible(false);
+    AddControl(miLeaveYesButton, NULL, NULL, NULL, miLeaveNoButton);
+    AddControl(miLeaveNoButton, NULL, NULL, miLeaveYesButton, NULL);
 };
+
+void UI_MainMenu::OpenLeaveDialog(bool fRoom)
+{
+    BeginDialog(fRoom ? "Leave the Room?" : "Exit the Game?", miLeaveYesButton, miLeaveNoButton);
+    miLeaveYesButton->SetCode(fRoom ? MENU_CODE_LEAVE_ROOM_YES : MENU_CODE_EXIT_APPLICATION);
+    miLeaveYesButton->setVisible(true);
+    miLeaveNoButton->setVisible(true);
+
+    RememberCurrent();
+
+    setInitialFocus(miLeaveNoButton);
+    SetCancelCode(MENU_CODE_LEAVE_NO);
+    ResetMenu();
+}
+
+void UI_MainMenu::CloseLeaveDialog()
+{
+    EndDialog();
+    miLeaveYesButton->setVisible(false);
+    miLeaveNoButton->setVisible(false);
+
+    setInitialFocus(miMainStartButton);
+    SetCancelCode(MENU_CODE_NONE);
+
+    RestoreCurrent();
+}

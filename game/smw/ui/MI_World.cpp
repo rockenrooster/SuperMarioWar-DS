@@ -115,8 +115,9 @@ void MI_World::SetControllingTeam(short iWinningTeam)
 void MI_World::DisplayTeamControlAnnouncement()
 {
     char szMessage[128];
+    const std::string who = ui_who(game_values.teamids[iControllingTeam][0]);
     if (game_values.teamcounts[iControllingTeam] <= 1)
-        sprintf(szMessage, "Player %d Is In Control", game_values.teamids[iControllingTeam][0] + 1);
+        sprintf(szMessage, "%s %s In Control", who.c_str(), who == "You" ? "Are" : "Is");
     else
         sprintf(szMessage, "Team %d Is In Control", iControllingTeam + 1);
 
@@ -412,11 +413,22 @@ const std::string* MI_World::Title() const
     return &title;
 }
 
+bool MI_World::CanWalk() const
+{
+    return ShownTeam() < 0 && game_values.teamcounts[iControllingTeam] && ui_here(iControllingPlayerId);
+}
+
 const char* MI_World::Hint() const
 {
     if (ShownTeam() >= 0)
         return "A  Use     X  Close";
-    return game_values.teamcounts[iControllingTeam] && game_values.playercontrol[iControllingPlayerId] == 1 ? "D-Pad  Walk   A  Play   X  Items" : "X  Items     B  Leave";
+    //Whose turn it is, unless it can only be this console's
+    static std::string hint;
+    hint = ui_whoseTurn(iControllingTeam, "walks");
+    if (hint.empty())
+        return "D-Pad  Walk   A  Play   X  Items";
+    hint += "     X  Items";
+    return hint.c_str();
 }
 
 void MI_World::Cells(std::vector<UI_Cell>& cells)
@@ -454,7 +466,7 @@ void MI_World::Cells(std::vector<UI_Cell>& cells)
         cell.part = iTeam;
         cell.on = iTeam == iControllingTeam;
         cell.icon = ICON_NUMBER + game_values.colorids[iFirst] * 4 + iFirst;
-        cell.label = game_values.teamcounts[iTeam] == 1 ? "Player " + std::to_string(iFirst + 1) : "Team " + std::to_string(iTeam + 1);
+        cell.label = game_values.teamcounts[iTeam] == 1 ? ui_who(iFirst) : "Team " + std::to_string(iTeam + 1);
         cell.value = std::to_string(game_values.tournament_scores[iTeam].total) + " points";
         cells.push_back(std::move(cell));
     }
@@ -980,6 +992,9 @@ bool MI_World::UsePowerup(short iPlayer, short iTeam, short iIndex, bool fPopupI
         fUsedItem = true;
         ifSoundOnPlay(rm->sfx_switchpress);
     }
+
+    if (fPopupIsUp)
+        ui_notice(powerupName(iPowerup) + std::string(!fUsedItem ? ": no use here" : iPowerup < NUM_POWERUPS ? ": yours in the next match" : ": used"), !fUsedItem);
 
     if (fUsedItem) {
         short iNumItems = --game_values.worldpowerupcount[iTeam];

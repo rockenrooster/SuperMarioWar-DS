@@ -34,7 +34,7 @@ private:
 
 // Settings: the only thing the game writes.
 bool loadSettings(std::vector<uint8_t>& out);
-void saveSettings(const std::vector<uint8_t>& data);
+bool saveSettings(const std::vector<uint8_t>& data);   // false: they could not be written
 
 [[noreturn]] void fatal(const char* message);          // shows the text and stops
 [[noreturn]] void fatal(const std::string& message);

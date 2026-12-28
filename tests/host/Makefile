@@ -11,7 +11,7 @@ export TEMP := $(TMP)
 SRC  := $(patsubst $(ROOT)/%,%,$(shell find $(ROOT)/game $(ROOT)/src/plat $(ROOT)/src/host -name '*.cpp'))
 OBJ  := $(patsubst %.cpp,$(OUT)/%.o,$(SRC))
 CXXFLAGS := -std=gnu++20 -O2 -g1 -fno-exceptions -w -ffp-contract=off -ftrivial-auto-var-init=zero -MMD -MP \
-  -I$(ROOT)/src/plat/compat -I$(ROOT)/src -I$(ROOT)/game -I$(ROOT)/game/common -I$(ROOT)/game/smw $(EXTRA)
+ $(if $(SAN),,-DCOUNT_HEAP) -I$(ROOT)/src/plat/compat -I$(ROOT)/src -I$(ROOT)/game -I$(ROOT)/game/common -I$(ROOT)/game/smw $(EXTRA)
 
 $(OUT)/smw.exe: $(OBJ)
 	@$(GCC) $(if $(SAN),,-static) -o $@ $(OBJ)

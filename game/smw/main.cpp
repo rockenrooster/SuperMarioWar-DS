@@ -328,7 +328,9 @@ void game_reset(const std::vector<uint8_t>* settings, unsigned seed)
     ResetTourStops();
     g_worldmap = WorldMap(0, 0);
 
+    const bool fSound = game_values.soundcapable;  //the sounds stay loaded
     game_values = CGameValues {};
+    game_values.soundcapable = fSound;
     game_values.init();
     game_values.appstate = AppState::Menu;
 
@@ -357,7 +359,7 @@ void game_reset(const std::vector<uint8_t>* settings, unsigned seed)
         game_values.ReadBinaryConfig(*settings);  //no buttons are held here, on any console
 
     //Everybody with a linked console plays
-    for (int iHumans = std::count(game_values.playercontrol, game_values.playercontrol + 4, 1), i = 0; iHumans < plat::consoles && i < 4; i++) {
+    for (int iHumans = std::count(game_values.playercontrol, game_values.playercontrol + 4, 1), i = 0; iHumans < (plat::linked ? plat::consoles : 0) && i < 4; i++) {
         if (game_values.playercontrol[i] != 1) {
             game_values.playercontrol[i] = 1;
             iHumans++;
@@ -386,6 +388,8 @@ void game_reset(const std::vector<uint8_t>* settings, unsigned seed)
     GameplayState::instance().init();
     GameStateManager::instance().currentState = &MenuState::instance();
 }
+
+void game_chime(bool good) { ifSoundOnPlay(good ? rm->sfx_collectpowerup : rm->sfx_stun); }
 
 std::vector<uint8_t> game_settings() { return game_values.PackConfig(); }
 const std::vector<uint8_t>& game_originalSettings() { return original_settings; }

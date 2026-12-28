@@ -151,7 +151,7 @@ public:
     void ReadBinaryConfig();                                ///< from the memory card
     void ReadBinaryConfig(const std::vector<uint8_t>& data);
     std::vector<uint8_t> PackConfig() const;
-    void WriteConfig() const;
+    bool WriteConfig() const;  ///< false: not written
 };
 
 // these are actually the program options

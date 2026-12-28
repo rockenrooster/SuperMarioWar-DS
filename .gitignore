@@ -32,3 +32,10 @@ node_modules/
 package.json
 package-lock.json
 bun.lock
+
+# Android: build products; the signing key never leaves this PC
+.cxx/
+.gradle/
+local.properties
+keys/
+tools/android/phone.local.ps1

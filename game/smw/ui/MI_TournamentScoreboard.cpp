@@ -120,6 +120,7 @@ void MI_TournamentScoreboard::FreeScoreboard()
         worldScoreModifier = nullptr;
     }
 
+    delete [] miTeamImages;
     delete [] miPlayerImages;
     delete [] miIconImages;
 }

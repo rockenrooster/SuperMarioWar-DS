@@ -64,7 +64,7 @@ static bool SharedConsole()
     int iHumans = 0;
     for (const short iControl : game_values.playercontrol)
         iHumans += iControl == 1;
-    return iHumans > plat::consoles;
+    return !plat::PHONE && iHumans > plat::consoles;
 }
 
 const std::string* MI_TeamSelect::Title() const
@@ -75,7 +75,17 @@ const std::string* MI_TeamSelect::Title() const
 
 const char* MI_TeamSelect::Hint() const
 {
-    return SharedConsole() ? "Ready: L,  R     Back: SELECT, START" : fAllReady ? "A  Go on     B  Change" : "D-Pad  Change   X  Any   A  Ready";
+    //Linked: this console is ready, the other one is not
+    if (plat::linked && !fAllReady) {
+        bool fOwnReady = true;
+        for (short iPlayer = 0; iPlayer < 4; iPlayer++)
+            fOwnReady &= fReady[iPlayer] || !ui_here(iPlayer);
+        static std::string waiting;
+        waiting = std::string("Waiting for ") + plat::otherName + "...";
+        if (fOwnReady)
+            return waiting.c_str();
+    }
+    return SharedConsole() ? "Ready: L,  R     Back: SELECT, START" : fAllReady ? "A  Go on     B  Change" : plat::PHONE ? "D-Pad  Change   X  Random Character   A  Ready" : "D-Pad  Change   X  Any   A  Ready";
 }
 
 void MI_TeamSelect::Draw()
@@ -85,7 +95,7 @@ void MI_TeamSelect::Draw()
     spr->drawStretch(rBackground, blitdest, {0, 90, 640, 320});
     rm->menu_font_large.drawCentered(320, 26, "Choose Your Team");
     if (fAllReady)
-        rm->menu_font_small.drawCentered(320, 428, SharedConsole() ? "Press L or R to go on" : "Press A to go on");
+        rm->menu_font_small.drawCentered(320, 428, SharedConsole() ? "Press L or R to go on" : plat::PHONE ? "Everybody is ready" : "Press A to go on");
 
     for (short iTeam = 0; iTeam < 4; iTeam++) {
         for (short iTeamItem = 0; iTeamItem < iTeamCounts[iTeam]; iTeamItem++) {
@@ -114,11 +124,15 @@ void MI_TeamSelect::Cells(std::vector<UI_Cell>& cells)
         cell.label = game_values.randomskin[iPlayer] ? "Random" : skinlist->at(game_values.skinids[iPlayer]).name;
         cell.value = game_values.playercontrol[iPlayer] == 2 ? "Computer" : fReady[iPlayer] ? "Ready!" : "Choosing";
         cell.joined = cells.size() % 2;
+        if (plat::linked && game_values.playercontrol[iPlayer] == 1)
+            cell.owner = ui_who(iPlayer);
         cells.push_back(std::move(cell));
     }
 
     //Room for the most important buttons
     if (cells.size() > 2)
+        return;
+    if (plat::PHONE)
         return;
     static const char* const alone[] = {"In the match", "D-Pad: move     A: jump", "Hold X: run, pick up, throw", "L: use the stored item"};
     static const char* const shared[] = {"In the match", "Left: D-Pad, Up jumps, L runs", "Right: Y and A, X jumps, R runs", "Items: SELECT, START"};
@@ -145,6 +159,12 @@ MenuCodeEnum MI_TeamSelect::SendInput(CPlayerInput * playerInput)
         short iCard = 0;
         for (short iPlayer = 0; iPlayer < 4; iPlayer++) {
             if (game_values.playercontrol[iPlayer] > 0 && iCard++ == tap.iCell) {
+                if (tap.iAction != CPlayerInput::TAP_CELL) {  //the phone's cards have buttons for these
+                    COutputControl& keys = playerInput->outputControls[iPlayer];
+                    if (game_values.playercontrol[iPlayer] == 1)
+                        (tap.iAction == CPlayerInput::TAP_LEFT ? keys.menu_up : tap.iAction == CPlayerInput::TAP_RIGHT ? keys.menu_down : keys.menu_right).fPressed = true;
+                    continue;
+                }
                 if (game_values.playercontrol[iPlayer] == 1 && fReady[iPlayer] && !fAllReady)
                     playerInput->outputControls[iPlayer].menu_cancel.fPressed = true;
                 else

@@ -9,9 +9,11 @@ game (make -C tests/host).
     python tools/assets/pack.py            everything
     python tools/assets/pack.py --raw      the raw pictures for the PC build, and a pack
                                            without maps and sound: enough to run it
+    python tools/assets/pack.py --android  the pack of the Android version: the original's own
+                                           pictures and music
 Unchanged parts come from builds/data/cache.
 """
-import hashlib, io, math, os, pickle, re, struct, subprocess, sys
+import hashlib, io, math, os, pickle, re, struct, subprocess, sys, zlib
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 import lz4.block
@@ -652,6 +654,85 @@ def convert_sound(job):
     return struct.pack("<II", rate, len(pcm)) + adpcm(pcm)
 
 
+# --- Android -------------------------------------------------------------------------
+# The phone draws the original's pictures at their full size (src/android/Screen.cpp). An entry is
+# plat::Image, colours (0: 4 bytes a pixel), packed size, then deflated: colours, pixels.
+
+LETTER_SIZE = 2                                        # a pixel of a letter is 2 x 2 of the game's (gfxFont.cpp)
+
+
+def packed_picture(ident, a):
+    h, w = a.shape[:2]
+    a = a.copy()
+    a[a[..., 3] == 0] = 0
+    colours, idx = np.unique(a.reshape(-1, 4).copy().view(np.uint32).reshape(-1), return_inverse=True)
+    n = len(colours) if len(colours) <= 256 else 0
+    data = colours.astype("<u4").tobytes() + idx.astype(np.uint8).tobytes() if n else a.tobytes()
+    data = zlib.compress(data, 9)
+    return descriptor(ident, w, h, w, h, w, h, 1, 1, 0, 0, 0, 0, 0, 0) + struct.pack("<II", n, len(data)) + data
+
+
+def phone_picture(job):
+    ident, rel, path = job
+    if "#" in rel:
+        return packed_picture(ident, np.array(match_picture(path, int(rel[-5])).convert("RGBA")))
+    if "font" in Path(path).name:
+        cells, tw, th = letter_cells(path)
+        a = np.concatenate(cells, 1)
+        return packed_picture(ident, a.repeat(LETTER_SIZE, 0).repeat(LETTER_SIZE, 1))
+    return packed_picture(ident, rgba(path))
+
+
+def phone_glyphs(path):
+    _, tw, _ = letter_cells(path)
+    return b"".join(struct.pack("<HBB", i * tw * LETTER_SIZE, c.shape[1], 0) for i, c in enumerate(letters(path)))
+
+
+def phone_icons(paths):
+    """The icons of the menus at the original's size, 32 x 32, in the order of ICONS: groups, then a strip."""
+    icons, starts = [], []
+    for name, w, h in ICONS:
+        starts.append(len(icons))
+        a = rgba(paths[f"gfx/packs/Classic/{name}.png" if name != "FILTERS" else "gfx/packs/Classic/menu/menu_map_flags.png"])
+        if name == "menu/menu_player_select":
+            a = a[206:238, 32:32 + 3 * 34]
+        if name == "menu/menu_boxed_numbers":
+            a = a[:, :64]
+        for y in range(0, a.shape[0] - h + 1, h):
+            for x in range(0, a.shape[1] - w + 1, w):
+                c = a[y:y + h, x:x + w]
+                icons.append(c.repeat(2, 0).repeat(2, 1) if w == 16 else c[:, 1:33])
+    strip = np.concatenate([np.concatenate(icons[i:i + 32] + [np.zeros((32, 32, 4), np.uint8)] * (32 - len(icons[i:i + 32])), 1) for i in range(0, len(icons), 32)])
+    return struct.pack(f"<{len(starts)}H", *starts), strip
+
+
+def phone_sound(path):
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-ac", "1", "-ar", "44100", "-f", "s16le", "-"], capture_output=True, check=True).stdout
+    return struct.pack("<I", len(raw)) + zlib.compress(raw, 9)
+
+
+def phone_pack(files, paths, pictures, skins, table, ex):
+    pictures = pictures + ["ui/icons.png"]
+    files["ui/icons.starts"], strip = phone_icons(paths)
+    files.update(zip(pictures, ex.map(phone_picture, [(i, r, paths[r]) for i, r in enumerate(pictures[:-1])], chunksize=8)))
+    files["ui/icons.png"] = packed_picture(len(pictures) - 1, strip)
+    for r in pictures:
+        if "font" in Path(r).name:
+            files[r + ".glyphs"] = phone_glyphs(paths[r])
+    for i, r in enumerate(skins):
+        files[r] = struct.pack("<H", i) + b"\0\0" + packed_picture(i, rgba(paths[r]))
+    files["ui/skins.pal"] = struct.pack("<I", table.shape[1]) + table[:37].tobytes()
+    with ThreadPoolExecutor(12) as th:
+        effects = [r for r in paths if r.startswith("sfx/") and r.endswith((".wav", ".ogg"))]
+        files.update(zip(effects, th.map(lambda r: phone_sound(paths[r]), effects)))
+    for r in paths:
+        if r.startswith("music/") and r.endswith((".ogg", ".wav")):
+            files[r] = paths[r].read_bytes()           # Android plays it itself
+    files["maps/cache/mapsummary.txt"] = subprocess.run([str(EXE), str(OUT), "summary"], capture_output=True, check=True).stdout.replace(b"\r", b"")
+    write_pack(ROOT / "builds" / "android" / "smw.pak", files)
+    print(f"{len(files)} files, {(ROOT / 'builds' / 'android' / 'smw.pak').stat().st_size / 1e6:.1f} MB")
+
+
 # --- The pack ------------------------------------------------------------------------
 
 def write_pack(path, files):
@@ -702,6 +783,8 @@ def main():
     sums = lambda rs: [hashlib.sha256(paths[r].read_bytes()).digest() for r in rs]
 
     with ProcessPoolExecutor(min(20, os.cpu_count() or 4)) as ex:
+        if "--android" in sys.argv:
+            return phone_pack(files, paths, pictures, skins, table, ex)
         jobs = [(i, r, paths[r]) for i, r in enumerate(pictures)]
         art = cached("pictures", [code.split(b"# --- The lower screen")[0]] + sums(pictures), lambda: list(ex.map(convert_picture, jobs, chunksize=8)))
         files.update(zip(pictures, art))

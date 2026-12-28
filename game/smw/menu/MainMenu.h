@@ -13,6 +13,10 @@ class UI_MainMenu : public UI_Menu {
 public:
     UI_MainMenu();
 
+    /// Asks before the room ends for both consoles, or the game ends.
+    void OpenLeaveDialog(bool fRoom);
+    void CloseLeaveDialog();
+
 private:
     MI_Image* miSMWTitle;
 
@@ -26,4 +30,7 @@ private:
     MI_Button* miControlsButton;
 
     MI_Button* miExitButton;
+
+    MI_Button* miLeaveYesButton;
+    MI_Button* miLeaveNoButton;
 };

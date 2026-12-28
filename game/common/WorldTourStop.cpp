@@ -361,7 +361,7 @@ void ResetTourStops()
 {
     game_values.tourstopcurrent = 0;
 
-    // added to prevent 'vector iterators incompatible' exception
-    if (!game_values.tourstops.empty())
-        game_values.tourstops.clear();
+    for (TourStop* ts : game_values.tourstops)
+        delete ts;
+    game_values.tourstops.clear();
 }

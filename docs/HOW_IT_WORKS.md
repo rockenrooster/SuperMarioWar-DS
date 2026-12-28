@@ -4,6 +4,8 @@
     src/plat/    what it needs from outside: files, drawing, sound, buttons
     src/ds/      that on the DS          src/host/   and on the PC, for the tests
     src/net/     the wireless protocol   src/arm7/   the ARM7 with the radio
+    src/room/    finding each other, and the lockstep
+    src/android/ what replaces src/ds on a phone (ANDROID.md)
 
 **The game's code.** `game/common` and `game/smw` are upstream's folders. Gone are the internet
 play, joystick and window code, log output, exceptions and what only the editors need. Places
@@ -22,7 +24,10 @@ one pixel of a letter is one of the DS. A match shows 40 to 150 rectangles, a wo
 (`game/common/ui/Cells.h`): a button, a choice, a switch. `UI_Menu` moves between the cells, and
 `src/ds/Lower.cpp` draws them on the lower screen. A touched cell goes to the game as its number
 in place of the console's buttons, so touching works over wireless too. The upper screen shows
-only the controls that call `ShowOnTop()`: the map, the teams, the world.
+only the controls that call `ShowOnTop()`: the map, the teams, the world. What would otherwise
+happen unseen (settings saved, something cleared, the other player left the match) is said for a
+moment in the last line: `ui_notice()`. On linked consoles `ui_who()` gives "You" or the other
+console's name.
 
 **The closer view.** `game/smw/Camera.cpp` follows this console's player with `plat::setView(5, 4, ...)`.
 Everything drawn 5:4 then uses pictures at half the original's size, 16 pixels a tile, which the pack

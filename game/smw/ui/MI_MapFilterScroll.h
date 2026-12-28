@@ -18,8 +18,6 @@ public:
         fSelected = fselected;
     }
 
-    ~MFS_ListItem();
-
     std::string sName;  //Display name
     short iIcon = 0; //Icon to display with name
     bool fSelected = false; //Filter selected
@@ -41,6 +39,6 @@ public:
 private:
     void Switch();
 
-    std::vector<MFS_ListItem*> items;
+    std::vector<MFS_ListItem> items;
     size_t iIndex = 0;
 };

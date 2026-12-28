@@ -100,7 +100,7 @@ bool read(uint32_t offset, void* to, uint32_t size) {
     return fread(to, 1, size, pack) == size;
 }
 bool loadSettings(std::vector<uint8_t>& out) { out = settings; return !out.empty(); }
-void saveSettings(const std::vector<uint8_t>& data) { settings = data; }
+bool saveSettings(const std::vector<uint8_t>& data) { settings = data; return true; }
 void fatal(const char* message) { fprintf(stderr, "FATAL: %s\n", message); fflush(stdout); _Exit(3); }
 
 void showSource(const Source& src, const SDL_Rect& from, const SDL_Rect& to, uint8_t alpha) {

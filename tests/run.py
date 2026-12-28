@@ -7,6 +7,8 @@
   reach      those sessions really got into matches and worlds
   reset      after a random session a restart plays exactly like a fresh start: linked
              consoles depend on it
+  leaks      nothing stays in memory from one match, tournament, tour or world to the next
+  feedback   what the lower screen says after something was done, alone and linked
 
 Needs g++, clang++ and make on PATH, and builds/data (tools/assets/pack.py --raw)."""
 import os, subprocess, sys, time
@@ -74,6 +76,62 @@ def reset(case):
     return 1, [] if len(set(fresh)) > 100 and fresh == later else [f"match {case} plays differently after another session"]
 
 
+def leaks(n):
+    """The same session four times: from the second on, it must leave as many blocks as before.
+    The original forgot the stages of every world it had shown, 12 KB for each match."""
+    again = ["reset", 1, *opening(n), "monkey", 8000, n, "reset", 1, "run", 5, "heap"]
+    r = run([EXE, DATA, *again * 4])
+    blocks = [int(l.split()[2]) for l in r.stdout.splitlines() if l.startswith("heap")]
+    return 1, [] if len(blocks) == 4 and len(set(blocks[1:])) == 1 else [f"session {n}: {blocks} blocks after each time"]
+
+
+# Buttons, and what the last "page" (or "tile": the place on the world map) must say.
+TWO = "tap 3 0 tap 3 0 tap 4 0 tap 0 0 run 3"          # two people on this console, "Choose a Match"
+WORLD = TWO + " tap 0 2 tap 0 2 tap 0 2 tap 2 0 run 3 press L press R press L run 300"
+MATCH = "link press A press A press A as 1 press A as 0 press A run 5 press A run 400"
+FEEDBACK = [
+    ("reset 1 tap 7 0 run 3 tap 0 0 run 3 tap 0 2 press B press B page", "{Settings saved}"),
+    ("reset 1 tap 7 0 run 3 tap 0 0 run 3 press B press B page", "{}"),
+    ("reset 1 tap 8 0 run 3 press A run 3 tap 3 0 page", "(Press the new button for it)"),
+    ("reset 1 tap 8 0 run 3 press A run 3 tap 3 0 press R page", "{Jump: R     Use Item: L}"),
+    ("reset 1 tap 7 0 run 3 tap 2 0 run 3 press u press A press l press A page", "{This item set is empty now}"),
+    ("reset 1 tap 7 0 run 3 tap 2 0 run 3 press u press u press A press l press A page", "{This item set is as it was}"),
+    ("reset 1 tap 7 0 run 3 tap 3 0 run 3 press u press u press A page", "{No items were stored}"),
+    ("reset 1 tap 0 0 run 3 tap 1 0 run 3 press A press A run 3 tap 5 0 run 3 press A press B run 3 page", "maps to choose from}"),
+    ("reset 1 tap 7 0 run 3 tap 8 0 run 3 page", "[Sound Options]"),
+    ("reset 1 tap 3 0 tap 3 0 tap 4 0 from 1 page", "You You - -"),       # settings of 2.1 are kept
+    ("reset 1 tap 3 0 tap 3 0 tap 4 0 from 0 page", "You CPU CPU -"),     # 2.0's old start is replaced
+    ("reset 1 tap 2 0 tap 3 0 tap 5 0 from 0 page", "CPU - CPU You"),     # but not what somebody chose
+    ("reset 1 tap 3 0 tap 3 0 from 9 page", "You CPU CPU -"),             # of a later version: not understood
+    ("reset 1 tap 9 0 page", "[Exit the Game?] Yes >No"),
+    ("reset 1 tap 9 0 press A page", "[Super Mario War DS]"),
+    ("reset 3 " + WORLD + " page", "(Player 2 walks"),
+    ("reset 3 " + WORLD + " press r run 30 tile", "tile 16 16"),       # and his buttons are the console's
+    ("reset 1 " + WORLD + " press r run 30 tile", "tile 16 16"),
+    ("link page", "[Linked with Ann] >Start Quick Game You Ann CPU - Leave the Room Options Controls ("),
+    ("link as 1 page", "Ann You CPU"),
+    ("link tap 3 0 page", "!{Both of you play: add others instead}"),
+    ("link tap 5 0 tap 2 0 page", "CPU You CPU Ann"),
+    ("link tap 6 0 page", "[Leave the Room?] Yes >No"),
+    ("link tap 6 0 press A page", "[Linked with Ann]"),
+    ("link tap 7 0 run 3 tap 0 0 run 3 tap 0 2 press B press B page", "{Changed until you leave the room}"),
+    ("link press A press A press A page", "(Waiting for Ann...)"),
+    ("link press A press A press A as 1 page", "AnnMario=Ready! YouMario=Choosing"),
+    (MATCH + " press S page", "[You paused]"),
+    (MATCH + " press S as 1 page", "[Ann paused]"),
+    (MATCH + " press E as 1 page", "[Ann: Leave the Match?]"),
+    (MATCH + " press E press l press A page", "{You left the match}"),
+    (MATCH + " see 1 press E press l press A page", "{Ann left the match}"),
+]
+
+
+def feedback(case):
+    words, expected = case
+    r = run([SAN, DATA, *words.split()])
+    said = (r.stdout.strip().splitlines() or ["nothing"])[-1]
+    return 1, ([] if expected in said else [f"{words}: expected {expected}, not {said}"]) + bad_output(r)
+
+
 def group(name, jobs, what, workers=16):
     s = time.time()
     with ThreadPoolExecutor(workers) as ex: done = list(ex.map(lambda j: j(), jobs))
@@ -97,6 +155,8 @@ def main():
     report("reach", matches >= enough and worlds >= enough // 5 and min(menu, play) > 1000 * enough,
            f"the sessions spent {menu} frames in menus and {play} in play, started {matches} matches and {worlds} worlds", time.time())
     group("reset", [lambda c=c: reset(c) for c in ((3, 122, 2222, 4), (13, 492, 2222, 14), (7, 270, 2222, 8), (0, 11, 2222, 1), (22, 321, 2222, 5), (15, 62, 2222, 6))], "{} matches")
+    group("leaks", [lambda k=k: leaks(k) for k in range(12 if quick else 32)], "{} sessions, four times each")
+    group("feedback", [lambda c=c: feedback(c) for c in FEEDBACK], "{} messages")
     print("all passed" if not failed else "FAILED: " + ", ".join(failed))
     sys.exit(bool(failed))
 

@@ -55,6 +55,8 @@ class MenuState : public GameState
         /// DS port, for tests: starts the current mode on a map without the menus.
         void StartDirect(const std::string& mapfile);
 
+        void SetNotice(std::string text, bool alert) { notice = std::move(text); fNoticeAlert = alert; iNoticeTimer = 150; }  ///< see ui_notice
+
 
         template <class State> friend void renewState(State&);
 	private:
@@ -72,6 +74,7 @@ class MenuState : public GameState
 
 		void SetControllingTeamForSettingsMenu(short iControlTeam, bool fDisplayMessage);
 		void DisplayControllingTeamMessage(short iControlTeam);
+		void DrawRoom();
 
 
 		UI_Menu* mCurrentMenu = nullptr;
@@ -106,6 +109,9 @@ class MenuState : public GameState
 
 		DisplayError iDisplayError = DISPLAY_ERROR_NONE;
 		short iDisplayErrorTimer = 0;
+		std::string notice;
+		bool fNoticeAlert = false;
+		short iNoticeTimer = 0;
 		bool fNeedMenuMusicReset;
 
 		const char * szCurrentMapName;

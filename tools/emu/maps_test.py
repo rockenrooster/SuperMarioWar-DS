@@ -32,9 +32,9 @@ def main():
         for mode, map_ in cases:
             want = pc(mode, map_, control, ticks)
             t.match(c, mode, map_, control, seed=map_ + 1, note=ticks)
-            end = time.time() + 60
+            watch = t.Watch(c)
             while not struct.unpack("<I", c.peek("gProbe", 4, 124))[0]:
-                if time.time() > end: raise SystemExit(f"mode {mode} map {map_}: stuck")
+                if watch.hangs(): raise SystemExit(f"mode {mode} map {map_}: stuck")
                 time.sleep(0.2)
             c.gdb.halt()                               # the histogram of these ticks, not of later ones
             p = t.probe(c)

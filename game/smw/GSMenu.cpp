@@ -7,6 +7,7 @@
 #include "plat/Draw.hpp"
 #include "plat/Files.hpp"
 #include "plat/Link.hpp"
+#include "plat/Pads.hpp"
 #include "map.h"
 #include "MapList.h"
 #include "path.h"
@@ -54,6 +55,7 @@
 #include "menu/options/TeamOptionsMenu.h"
 
 
+#include <algorithm>
 #include <cstdlib> // atoi()
 #include <cassert>
 
@@ -165,10 +167,45 @@ void MenuState::page(UI_Page& page) const
     page.title = mCurrentMenu->Title();
     page.back = mCurrentMenu->HasBack() && mCurrentMenu != mTournamentScoreboardMenu.get() && mCurrentMenu != mBonusWheelMenu.get();
     mCurrentMenu->Cells(page.cells);
-    if (iDisplayError != DISPLAY_ERROR_NONE)
-        page.hint = errorText(iDisplayError);
-    else if (const char* hint = mCurrentMenu->Hint())
+    if (const char* hint = mCurrentMenu->Hint())
         page.hint = hint;
+    if (mCurrentMenu == mGameSettingsMenu.get() && mCurrentMenu->currentFocus() == mGameSettingsMenu->miMapFilterScroll)
+        page.back = true;  //the list of filters handles it itself
+    page.turns = mCurrentMenu == mMapFilterEditMenu.get();
+    if (mCurrentMenu == mWorldMenu.get() && mWorldMenu->miWorld->IsVisible() && !mWorldMenu->InDialog())
+        page.walks = page.buttons = mWorldMenu->miWorld->CanWalk();
+    else if (mCurrentMenu == mTeamSelectMenu.get())
+        page.buttons = page.hint.starts_with("A  Go on");
+    if (plat::linked && mCurrentMenu == mMainMenu.get() && !mMainMenu->InDialog())
+        page.title = std::string("Linked with ") + plat::otherName;
+
+    if (iDisplayError != DISPLAY_ERROR_NONE) {
+        page.notice = errorText(iDisplayError);
+        page.alert = true;
+    } else if (iNoticeTimer > 0) {
+        page.notice = notice;
+        page.alert = fNoticeAlert;
+    }
+}
+
+static std::vector<uint8_t> settingsBefore;  //when the options were opened
+
+//The original writes them only before a match and at the end of the program, but a DS is just switched off
+static void KeepOptions()
+{
+    if (game_values.PackConfig() == settingsBefore)
+        return;
+    if (plat::linked)
+        ui_notice("Changed until you leave the room");
+    else if (game_values.WriteConfig())
+        ui_notice("Settings saved");
+    else
+        ui_notice("Not saved: no access to the card", true);
+}
+
+void ui_notice(std::string text, bool alert)
+{
+    MenuState::instance().SetNotice(std::move(text), alert);
 }
 
 bool ui_page(UI_Page& page)
@@ -181,8 +218,8 @@ bool ui_page(UI_Page& page)
         return true;
     }
     //The title screen
-    page.title = "Super Mario War DS";
-    page.hint = "Press A to begin";
+    page.title = plat::PHONE ? "Super Mario War" : "Super Mario War DS";
+    page.hint = plat::PHONE ? "Touch to begin" : "Press A to begin";
     for (const char* line : {"A tribute to Nintendo", "and Samuele Poletto", "", "Created by", "Florian Hufsky, Two52,", "Steven Graff, Jared", "and many others"}) {
         UI_Cell cell;
         cell.kind = UI_Cell::Text;
@@ -404,6 +441,7 @@ void MenuState::update()
     game_values.playerInput.ClearPressedKeys(1);
 
     game_values.playerInput.fSplitMenu = mCurrentMenu == mTeamSelectMenu.get();
+    game_values.playerInput.iMenuTeam = mCurrentMenu == mWorldMenu.get() ? mWorldMenu->miWorld->ControllingTeam() : mCurrentMenu->ControllingTeam();
     game_values.playerInput.Update(1);
 
     //If AI is controlling the tournament menu, select the options
@@ -477,16 +515,22 @@ void MenuState::update()
 
 
     if (AppState::Menu == game_values.appstate) {
+        const UI_Menu* const before = mCurrentMenu;
         MenuCodeEnum code = mCurrentMenu->SendInput(&game_values.playerInput);
 
 
-        if (MENU_CODE_EXIT_APPLICATION == code) {
+        if (MENU_CODE_EXIT_ASK == code) {
+            mMainMenu->OpenLeaveDialog(false);
+        } else if (MENU_CODE_EXIT_APPLICATION == code) {
+            mMainMenu->CloseLeaveDialog();
             Exit();
             return;
         } else if (MENU_CODE_TO_MAIN_MENU == code) {
             iDisplayError = DISPLAY_ERROR_NONE;
             iDisplayErrorTimer = 0;
 
+            if (mCurrentMenu == mOptionsMenu.get() || mCurrentMenu == mPlayerControlsSelectMenu.get())
+                KeepOptions();
             mCurrentMenu = mMainMenu.get();
         } else if (MENU_CODE_BACK_TO_MATCH_SELECTION_MENU == code) {
             mCurrentMenu = mMatchSelectionMenu.get();
@@ -504,6 +548,18 @@ void MenuState::update()
             else
                 game_values.matchtype = mMatchSelectionMenu->GetSelectedMatchType();
 
+            //A phone: who was here with a controller may be gone
+            if (plat::PHONE) {
+                int iHumans = std::count(game_values.playercontrol, game_values.playercontrol + 4, 1);
+                for (short i = 3; i >= 0 && iHumans > plat::seats(); i--) {
+                    if (game_values.playercontrol[i] != 1)
+                        continue;
+                    game_values.playercontrol[i] = 2;
+                    iHumans--;
+                    ui_notice("No controller for Player " + std::to_string(i + 1) + ": the computer plays");
+                }
+            }
+
             mTeamSelectMenu->ResetTeamSelect();
             mCurrentMenu = mTeamSelectMenu.get();
             mCurrentMenu->ResetMenu();
@@ -517,15 +573,25 @@ void MenuState::update()
         } else if (MENU_CODE_WORLD_MAP_CHANGED == code) {
             mMatchSelectionMenu->WorldMapChanged();
         } else if (MENU_CODE_TO_OPTIONS_MENU == code) {
+            settingsBefore = game_values.PackConfig();
             mCurrentMenu = mOptionsMenu.get();
             mCurrentMenu->ResetMenu();
         } else if (MENU_CODE_BACK_TO_OPTIONS_MENU == code) {
             mCurrentMenu = mOptionsMenu.get();
         } else if (MENU_CODE_TO_NET_SERVERS_MENU == code) {
-            plat::requestLink();  //DS port: the wireless room is outside of the original's menus
+            //DS port: the wireless room is outside of the original's menus
+            if (plat::linked)
+                mMainMenu->OpenLeaveDialog(true);
+            else
+                plat::requestLink();
+        } else if (MENU_CODE_LEAVE_ROOM_YES == code || MENU_CODE_LEAVE_NO == code) {
+            mMainMenu->CloseLeaveDialog();
+            if (MENU_CODE_LEAVE_ROOM_YES == code)
+                plat::requestLink();
         } else if (MENU_CODE_BACK_TO_GRAPHIC_OPTIONS_MENU == code) {
             mCurrentMenu = mGraphicsOptionsMenu.get();
         } else if (MENU_CODE_TO_CONTROLS_MENU == code) {
+            settingsBefore = game_values.PackConfig();
             mCurrentMenu = mPlayerControlsSelectMenu.get();
             mCurrentMenu->ResetMenu();
         } else if (MENU_CODE_BACK_TO_CONTROLS_MENU == code) {
@@ -925,8 +991,12 @@ void MenuState::update()
 
             StartGame();
         } else if (MENU_CODE_RESET_STORED_POWERUPS == code) {
-            for (short iPlayer = 0; iPlayer < 4; iPlayer++)
+            bool fAny = false;
+            for (short iPlayer = 0; iPlayer < 4; iPlayer++) {
+                fAny |= game_values.storedpowerups[iPlayer] >= 0;
                 game_values.storedpowerups[iPlayer] = -1;
+            }
+            ui_notice(fAny ? "Stored items cleared" : "No items were stored");
         } else if (MENU_CODE_MAP_CHANGED == code) {
             if (game_values.matchtype != MatchType::Tour)
                 szCurrentMapName = mGameSettingsMenu->miMapField->GetMapName();
@@ -939,6 +1009,7 @@ void MenuState::update()
                 szCurrentMapName = mGameSettingsMenu->miMapField->GetMapName();
 
                 mGameSettingsMenu->CloseMapFilters();
+                ui_notice(game_values.fFiltersOn ? std::to_string(maplist->filteredCount()) + " maps to choose from" : "All maps to choose from");
 
                 iDisplayError = DISPLAY_ERROR_NONE;
             } else { //otherwise display a message
@@ -968,6 +1039,9 @@ void MenuState::update()
         } else if (MENU_CODE_HEALTH_MODE_MAX_LIFE_CHANGED == code) {
             mModeOptionsMenu->HealthModeMaxLifeChanged();
         }
+        //On another page the notice of the last one has been read, and hides its hint
+        if (mCurrentMenu != before && iNoticeTimer < 100)
+            iNoticeTimer = 0;
         /*if (code != MENU_CODE_NONE)*/
     }
 
@@ -980,8 +1054,13 @@ void MenuState::update()
     } else
         SDL_FillRect(screen, NULL, SDL_MapRGB(screen->format, 0, 0, 0));
 
+    if (iNoticeTimer > 0)
+        --iNoticeTimer;
+
     mCurrentMenu->Update();
     mCurrentMenu->Draw();
+    if (plat::linked && mCurrentMenu == mMainMenu.get())
+        DrawRoom();
 
     if (iDisplayError > DISPLAY_ERROR_NONE) {
         plat::drawFill({0, 200, 640, 80}, 0x901010, 255);
@@ -1305,14 +1384,33 @@ void MenuState::SetControllingTeamForSettingsMenu(short iControlTeam, bool fDisp
     }
 }
 
+//The upper screen of the main menu while two consoles are linked
+void MenuState::DrawRoom()
+{
+    plat::drawFill({60, 240, 520, 190}, 0x181818, 170);
+    rm->menu_font_large.drawCentered(320, 255, "Wireless Room");
+    short iY = 320;
+    for (int iConsole = 0; iConsole < 2; iConsole++) {
+        std::string who, numbers;
+        for (short iPlayer = 0; iPlayer < MAX_PLAYERS; iPlayer++) {
+            if (game_values.playercontrol[iPlayer] != 1 || ui_here(iPlayer) != (iConsole == 0))
+                continue;
+            numbers += (numbers.empty() ? "Player " : " and ") + std::to_string(iPlayer + 1);
+        }
+        rm->menu_font_small.drawCentered(320, iY, (iConsole ? std::string(plat::otherName) : "You") + ": " + (numbers.empty() ? "watching" : numbers));
+        iY += 45;
+    }
+}
+
 void MenuState::DisplayControllingTeamMessage(short iControlTeam)
 {
     //Display the team that is in control of selecting the next game
     char szMessage[128];
+    const std::string who = iControlTeam < 0 ? "" : ui_who(game_values.teamids[iControlTeam][0]);
     if (iControlTeam < 0)
         sprintf(szMessage, "All Teams Are In Control");
     else if (game_values.teamcounts[iControlTeam] <= 1)
-        sprintf(szMessage, "Player %d Is In Control", game_values.teamids[iControlTeam][0] + 1);
+        sprintf(szMessage, "%s %s In Control", who.c_str(), who == "You" ? "Are" : "Is");
     else
         sprintf(szMessage, "Team %d Is In Control", iControlTeam + 1);
 

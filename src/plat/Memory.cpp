@@ -6,7 +6,7 @@
 #define CHECKED_BUILD                                  // brings its own
 #endif
 #endif
-#ifndef CHECKED_BUILD
+#if !defined(CHECKED_BUILD) && !defined(COUNT_HEAP)            // or src/host/Heap.cpp
 #include "plat/Files.hpp"
 #include <cstdlib>
 #include <cstring>

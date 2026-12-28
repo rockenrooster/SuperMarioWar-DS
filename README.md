@@ -7,7 +7,7 @@
 <p align="center">
   <b>Stomp your friends, on the Nintendo DS.</b><br>
   A port of the fan-made deathmatch game <a href="https://github.com/mmatyas/supermariowar">Super Mario War</a>:
-  up to four players, computer players included,<br>on one DS or on two over local wireless.
+  up to four players, computer players included,<br>on one DS or on two over local wireless. Also for Android phones.
 </p>
 
 <p align="center">
@@ -18,9 +18,10 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><b>Download the ROM</b></a> ·
+  <a href="../../releases/latest"><b>Download</b></a> ·
   <a href="#controls">Controls</a> ·
   <a href="#play-over-wireless">Wireless</a> ·
+  <a href="#on-android">Android</a> ·
   <a href="#build-it-yourself">Build it</a> ·
   <a href="#credits">Credits</a>
 </p>
@@ -56,6 +57,9 @@ with its content:
 Download `SuperMarioWar.nds` from the [latest release](../../releases/latest). Copy it to a
 DS flashcart, or open it in [melonDS](https://melonds.kuribo64.net/).
 
+For a phone with Android 8 or later, download `SuperMarioWar.apk` there, open it and allow the
+installation. [More about the Android version](#on-android).
+
 ## Controls
 
 | | One player on this DS | Two: left side | Two: right side |
@@ -79,11 +83,21 @@ computer players fill up the rest. There is no access point, internet or setup i
 
 1. Both choose **Wireless Play** in the main menu.
 2. One chooses **Open a Room**, the other **Join a Room**.
-3. Both consoles start again at the main menu, now linked: everything you choose happens on
-   both. The first console's settings count.
+3. Both show **Connected!** with the other player's name. Once both have chosen **Go On**, you are
+   in the main menu together: everything you choose happens on both, and the first console's
+   settings count. The green bars at the top right of the menus mean that you are linked.
+4. **Leave the Room** in the main menu ends it for both, and brings back your own settings.
 
 To try it on a PC, open a second window in melonDS with **System > Multiplayer > Launch
 new instance** and load the ROM in both.
+
+## On Android
+
+<p align="center"><img src="docs/pictures/android.png" alt="A match on a phone, with touch controls" width="600"></p>
+
+The same game, sideways on a phone with Android 8 or later: the original's pictures at full size, the
+whole arena in view, touch controls or up to three game controllers, and wireless play for two phones
+on the same Wi-Fi. [docs/ANDROID.md](docs/ANDROID.md) has the controls and how to build it.
 
 ## Build it yourself
 
@@ -105,7 +119,9 @@ converts it, which takes a few minutes. The result is `SuperMarioWar.nds`.
 | --- | --- |
 | `game` | The original's source, with small changes for the DS |
 | `src/plat` | What the game needs from outside: files, drawing, sound, buttons |
-| `src/ds` | That on the DS: both screens, sound, card, wireless room |
+| `src/ds` | That on the DS: both screens, sound, card |
+| `src/android`, `android` | That on a phone ([the Android version](docs/ANDROID.md)) |
+| `src/room` | The wireless room, for both |
 | `src/host` | That on a PC, for the tests and for drawing the maps in advance |
 | `src/net`, `src/arm7` | Local wireless ([how it works](docs/netcode/wireless.md)) |
 | `tests`, `tools` | Tests, asset converter, emulator scripts |

@@ -77,13 +77,16 @@ class CPlayerInput
 
 		//The team select screen: two players of one console use half of it each
 		bool fSplitMenu = false;
+		//The team that controls the menu, or -1. Of two players on one console it is the turn of
+		//the one in that team: his buttons are the console's
+		short iMenuTeam = -1;
 
 		//DS port: what was touched on the lower screens. A console sends it in place of its buttons,
 		//with left and right set, which no d-pad does (src/plat/Pads.hpp)
 		enum { TAP_CELL, TAP_LEFT, TAP_RIGHT, TAP_BACK, TAP_FOCUS };
 		struct Tap {
 			bool fPressed = false;
-			short iPlayer = -1;  //the first player of that console
+			short iPlayer = -1;  //the player of that console who uses the menus
 			unsigned short iCell = 0, iAction = 0;
 		};
 		Tap taps[4];

@@ -6,6 +6,8 @@
 
 extern CGameValues game_values;
 
+extern short LookupTeamID(short id);
+
 CPlayerInput::CPlayerInput()
 {
     for (int iPlayer = 0; iPlayer < MAX_PLAYERS; iPlayer++) {
@@ -77,6 +79,16 @@ void CPlayerInput::Update(short iGameState)
     if (iHumanCount == 0 && iGameState == 1)
         iHumans[iHumanCount++] = 0;
 
+    //In the menus one player has all of his console's buttons
+    int iInMenu[MAX_PLAYERS];
+    for (int iConsole = 0; iConsole < MAX_PLAYERS; iConsole++) {
+        iInMenu[iConsole] = iConsole;
+        const int iSecond = iConsole + plat::consoles;
+        if (iGameState == 1 && iMenuTeam >= 0 && iSecond < iHumanCount && iConsole < plat::consoles
+            && LookupTeamID(iHumans[iConsole]) != iMenuTeam && LookupTeamID(iHumans[iSecond]) == iMenuTeam)
+            iInMenu[iConsole] = iSecond;
+    }
+
     //As with the original's keyboard events, only a button that goes down counts as pressed,
     //also when the keys were reset or got another meaning while it was held
     Uint16 iNewButtons[plat::MAX_CONSOLES], iPads[plat::MAX_CONSOLES];
@@ -85,7 +97,7 @@ void CPlayerInput::Update(short iGameState)
         tap.fPressed = plat::isTap(plat::pads[iConsole]) && !plat::isTap(iOldButtons[iConsole]);
         tap.iCell = plat::tapped(plat::pads[iConsole]) & 127;
         tap.iAction = plat::tapped(plat::pads[iConsole]) >> 7;
-        tap.iPlayer = iConsole < iHumanCount ? iHumans[iConsole] : -1;
+        tap.iPlayer = iConsole < iHumanCount ? iHumans[iInMenu[iConsole]] : -1;
         iPads[iConsole] = plat::isTap(plat::pads[iConsole]) ? 0 : plat::pads[iConsole];
         iNewButtons[iConsole] = iPads[iConsole] & ~(plat::isTap(iOldButtons[iConsole]) ? 0 : iOldButtons[iConsole]);
         iOldButtons[iConsole] = plat::pads[iConsole];
@@ -95,14 +107,17 @@ void CPlayerInput::Update(short iGameState)
     bool fNew[MAX_PLAYERS][NUM_KEYS] = {};
     for (int iHuman = 0; iHuman < iHumanCount; iHuman++) {
         const int iConsole = iHuman % plat::consoles;
-        const int iShare = iHuman / plat::consoles;
-        if (iShare > 1)
+        int iShare = iHuman / plat::consoles;
+        if (iShare > 1 || (plat::PHONE && iShare == 1 && iGameState == 0))
             continue;
 
         bool fShared = iHuman + plat::consoles < iHumanCount || iShare == 1;
+        if (plat::PHONE)
+            fShared = false;
         if (iGameState == 1 && !fSplitMenu) {
-            if (iShare > 0)
+            if (iHuman != iInMenu[iConsole])
                 continue;
+            iShare = 0;
             fShared = false;
         }
 

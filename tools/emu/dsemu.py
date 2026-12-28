@@ -107,7 +107,7 @@ class Gdb:
     def __init__(self, port):
         for left in range(20, -1, -1):           # the stub may open its port late
             try:
-                self.s = socket.create_connection(("127.0.0.1", port), timeout=10)
+                self.s = socket.create_connection(("127.0.0.1", port), timeout=60)
                 break
             except ConnectionRefusedError:
                 if not left:
@@ -155,7 +155,7 @@ class Gdb:
             except TimeoutError:
                 pass
             finally:
-                self.s.settimeout(10)
+                self.s.settimeout(60)
         if self.running:
             raise TimeoutError("the gdb stub does not stop the console")
 

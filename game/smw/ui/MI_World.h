@@ -85,7 +85,11 @@ private:
     short iDstOffsetX = 0;
     short iDstOffsetY = 0;
 
-    short iControllingTeam = 0;
+    short iControllingTeam = 0;  //not the one of UI_Control: that only limits who may use a menu
+public:
+    short ControllingTeam() const { return iControllingTeam; }
+    bool CanWalk() const;  ///< a person at this machine, and no list of items over the map
+private:
     short iControllingPlayerId = 0;
     short iReturnDirection = 0;
 

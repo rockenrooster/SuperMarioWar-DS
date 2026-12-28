@@ -123,7 +123,9 @@ void CPlayerAI::Init()
                     ao->iType = 1;     //Ignore this object
                     ao->iTimer = 0;		//Ignore it forever
 
-                    attentionObjects[ao->iID] = ao;
+                    AttentionObject*& known = attentionObjects[ao->iID];
+                    delete known;
+                    known = ao;
                 }
             }
         }
@@ -170,7 +172,9 @@ void CPlayerAI::Think(COutputControl * playerKeys)
                 ao->iType = 1;     //Ignore this object
                 ao->iTimer = iTenSeconds;
 
-                attentionObjects[ao->iID] = ao;
+                AttentionObject*& known = attentionObjects[ao->iID];
+                delete known;  //every frame, as long as it stays the nearest goal
+                known = ao;
             }
         } else {
             currentAttentionObject.iID = nearestObjects.goal->networkId();

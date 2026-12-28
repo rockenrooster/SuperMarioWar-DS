@@ -114,6 +114,7 @@ public:
         return fModifying;
     }
 
+    short ControllingTeam() const { return iControllingTeam; }
     void SetControllingTeam(short teamid) {
         iControllingTeam = teamid;
     }

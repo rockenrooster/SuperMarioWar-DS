@@ -51,6 +51,7 @@ public:
     void SetControllingTeam(short teamid) {
         iControllingTeam = teamid;
     }
+    short ControllingTeam() const { return iControllingTeam; }
     void SetAllowExit(bool allowExit) {
         fAllowExitButton = allowExit;
     }

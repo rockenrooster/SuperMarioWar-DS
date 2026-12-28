@@ -6,16 +6,26 @@
 //   match <mode> <map> <control> [seed]   control: 4 digits, 0 nobody 1 player 2 computer
 //   trace <n>             n frames, the digest after each
 //   reset <seed>          back to the main menu, as if just started
-//   state                 digest, players, score
+//   state                 digest
+//   page                  the lower screen's page as text
+//   tile                  where the player on the world map stands
+//   from <minor>          restart with the settings as version 2.<minor> would have written them
+//   link                  back to the main menu as two linked consoles, the other one is Ann's
+//   as <0 or 1>           whose buttons the next commands press; the page is that console's too
+//   see <0 or 1>          only the page
 //   sweep <first> <step> <frames>   four computer players on every <step>th map, modes in turn
 //   monkey <frames> <seed>          random buttons and touches
 //   record <file>         from now on note how the pictures are cut; written at the end
 //   bake <first> <step>   pictures of every <step>th map to standard output
+//   heap                  bytes and blocks the game has allocated
+//   leaks <file>          twice: from the first time on, note who allocates; then write what is left
 //   time                  milliseconds since the last one
 // Buttons: A B X Y L R S(tart) E(select) u d l r, T U touch the lower screen left, right, for example "rA".
 #include "host/Host.hpp"
 #include "plat/Pads.hpp"
 #include "smw/main.h"
+#include "ui/Cells.h"
+#include "world.h"
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -28,8 +38,12 @@ static uint16_t buttons(const char* s) {
     for (; *s; ++s) if (const char* p = strchr(names, *s)) b |= 1 << (p - names);
     return b;
 }
+extern WorldMap g_worldmap;
+static int presser;                                    // the console with the buttons
+
 static void frames(int n, uint16_t held, bool drawLast) {
-    plat::pads[0] = held;
+    plat::pads[0] = plat::pads[1] = 0;
+    plat::pads[presser] = held;
     for (int i = 0; i < n; ++i) {
         host::rendering = drawLast && i == n - 1;
         if (host::rendering) host::clearScreen();
@@ -73,6 +87,22 @@ int main(int argc, char** argv) {
         } else if (c == "maps") for (int m = 0; m < game_mapCount(); ++m) printf("%d %s\n", m, game_mapName(m));
         else if (c == "reset") game_reset(nullptr, atoi(next()));
         else if (c == "state") printf("digest %08x\n", game_digest());
+        else if (c == "page") {
+            UI_Page p;
+            if (!ui_page(p)) { printf("page none\n"); continue; }
+            printf("page [%s]", p.title.c_str());
+            for (const UI_Cell& k : p.cells) printf(" %s%s%s%s%s", k.selected ? ">" : "", k.owner.c_str(), k.label.c_str(), k.value.empty() ? "" : "=", k.value.c_str());
+            printf(" (%s) %s{%s}\n", p.hint.c_str(), p.alert ? "!" : "", p.notice.c_str());
+        } else if (c == "tile") { const auto at = g_worldmap.GetPlayerCurrentTile(); printf("tile %d %d\n", at.x, at.y); }
+        else if (c == "link") { plat::consoles = 2; plat::linked = true; strcpy(plat::otherName, "Ann"); game_reset(nullptr, 1); }
+        else if (c == "from") {
+            std::vector<uint8_t> s = game_settings();
+            s[s[0] == 2 ? 4 : 7] = atoi(next());       // the second number of the version
+            game_reset(&s, 1);
+        } else if (c == "as") plat::thisConsole = presser = atoi(next());
+        else if (c == "see") plat::thisConsole = atoi(next());
+        else if (c == "heap") printf("heap %lld %lld\n", host::heapBytes, host::heapBlocks);
+        else if (c == "leaks") { static bool on; on ? host::heapReport(next()) : (next(), host::heapTrace()); on = true; }
         else if (c == "sweep") {
             const int first = atoi(next()), step = atoi(next()), n = atoi(next());
             for (int m = first; m < game_mapCount(); m += step) {

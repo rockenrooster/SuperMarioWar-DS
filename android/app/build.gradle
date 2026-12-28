@@ -1,0 +1,52 @@
+// The app is one activity in Java and the game's C++ (CMakeLists.txt). Its data, builds/android/smw.pak,
+// comes from tools/assets/pack.py --android. Build with build-android.ps1.
+plugins {
+    id 'com.android.application'
+}
+
+def repo = file('../..')
+def key = new Properties()
+def keyFile = new File(repo, 'keys/android.properties')
+if (keyFile.exists()) keyFile.withInputStream { key.load(it) }
+
+android {
+    namespace 'dev.supermariowar.game'
+    compileSdk 35
+    ndkVersion '27.2.12479018'
+
+    defaultConfig {
+        applicationId 'dev.supermariowar.game'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '2.2'
+        ndk { abiFilters(*((project.findProperty('abis') ?: 'arm64-v8a') as String).split(',')) }
+        externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_static' } }
+    }
+    signingConfigs {
+        // Never replaced once released: updates must have the same key.
+        if (key.file) release {
+            storeFile new File(repo, "keys/${key.file}")
+            storePassword key.password
+            keyAlias key.alias
+            keyPassword key.password
+        }
+    }
+    buildTypes {
+        // Tests and the release can be installed side by side
+        debug { applicationIdSuffix '.debug' }
+        release {
+            minifyEnabled false
+            if (key.file) signingConfig signingConfigs.release
+        }
+    }
+    buildFeatures { buildConfig true }
+    externalNativeBuild { cmake { path 'CMakeLists.txt'; version '3.22.1' } }
+    sourceSets { main { assets.srcDirs = [new File(repo, 'builds/android')] } }
+    androidResources { noCompress 'pak' }              // read in place
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint { abortOnError false }
+}

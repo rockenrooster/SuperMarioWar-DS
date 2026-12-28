@@ -295,7 +295,7 @@ void CGameConfig::ReadBinaryConfig(const std::vector<uint8_t>& data)
     version.minor = options.read_i32();
     version.patch = options.read_i32();
     version.build = options.read_i32();
-    if (GAME_VERSION != version && Version {2, 0, 0, 1} != version)
+    if (version < Version {2, 0, 0, 1} || version > GAME_VERSION)  //the format is the same since 2.0
         return;
 
     spawnstyle = static_cast<SpawnStyle>(options.read_u8());
@@ -394,7 +394,7 @@ void CGameConfig::ReadBinaryConfig(const std::vector<uint8_t>& data)
 
     //DS port: releases up to 2.0 began with two people on one console and 10 lives.
     //Who kept that gets the new start once; everything else stays as it was chosen.
-    if (GAME_VERSION != version) {
+    if (version < Version {2, 1, 0, 0}) {
         if (playercontrol[0] == 1 && playercontrol[1] == 1 && playercontrol[2] == 0 && playercontrol[3] == 0) {
             playercontrol[1] = playercontrol[2] = 2;
         }
@@ -403,10 +403,10 @@ void CGameConfig::ReadBinaryConfig(const std::vector<uint8_t>& data)
     }
 }
 
-void CGameConfig::WriteConfig() const
+bool CGameConfig::WriteConfig() const
 {
-    if (plat::consoles == 1)  //linked consoles play with the first one's settings
-        plat::saveSettings(PackConfig());
+    //linked consoles play with the first one's settings
+    return !plat::linked && plat::saveSettings(PackConfig());
 }
 
 std::vector<uint8_t> CGameConfig::PackConfig() const

@@ -273,6 +273,7 @@ MenuCodeEnum MI_PowerupSelection::SendInput(CPlayerInput* playerInput)
 
                 game_values.allPowerupPresets[game_values.poweruppreset][iPowerupPositionMap[iPowerup]] = iDefaultValue;
             }
+            ui_notice("This item set is as it was");
         } else if (MENU_CODE_POWERUP_CLEAR_YES == ret) {
             //restore default powerup weights for powerup selection menu
             for (short iPowerup = 0; iPowerup < NUM_POWERUPS; iPowerup++) {
@@ -281,6 +282,7 @@ MenuCodeEnum MI_PowerupSelection::SendInput(CPlayerInput* playerInput)
 
                 game_values.allPowerupPresets[game_values.poweruppreset][iPowerup] = 0;
             }
+            ui_notice("This item set is empty now");
         }
     }
 

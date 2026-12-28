@@ -44,9 +44,9 @@ def ds_run(c, steps, shots):
     """Plays the steps on a console that stands on the title; pictures go to `shots`."""
     def feed(entries):
         c.poke("gScript", struct.pack(f"<{len(entries) + 2}I", 0, len(entries), *entries))
-        end = time.time() + 40
+        watch = t.Watch(c)
         while struct.unpack("<I", c.peek("gScript", 4))[0] < len(entries):
-            if time.time() > end: raise SystemExit(f"stuck at {struct.unpack('<2I', c.peek('gScript', 8))} {t.probe(c)}")
+            if watch.hangs(): raise SystemExit(f"stuck at {struct.unpack('<2I', c.peek('gScript', 8))} {t.probe(c)}")
             time.sleep(0.05)
     pending = []
     for s in steps:

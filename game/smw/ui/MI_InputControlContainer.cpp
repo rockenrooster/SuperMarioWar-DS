@@ -63,6 +63,8 @@ MenuCodeEnum MI_InputControlField::Modify(bool modify)
     return MENU_CODE_MODIFY_ACCEPTED;
 }
 
+static std::string ButtonNames(SDL_Keycode keys);
+
 MenuCodeEnum MI_InputControlField::SendInput(CPlayerInput *)
 {
     Uint16 iButtons = 0;
@@ -79,12 +81,18 @@ MenuCodeEnum MI_InputControlField::SendInput(CPlayerInput *)
     //One button, even if several went down together
     const SDL_Keycode key = iButtons & -iButtons;
 
-    //The control that had this button gets the old one
-    for (SDL_Keycode& other : pControl->keys) {
-        if (&other != &pControl->keys[iKeyIndex] && (other & key))
-            other = (other & ~key) ? (other & ~key) : pControl->keys[iKeyIndex];
+    //The control that had this button gets the old one, and that is said
+    const auto& names = szName == MenuInputNames[iKeyIndex] ? MenuInputNames : GameInputNames;
+    std::string said = szName + ": " + ButtonNames(key);
+    for (int i = 0; i < NUM_KEYS; i++) {
+        SDL_Keycode& other = pControl->keys[i];
+        if (i == iKeyIndex || !(other & key))
+            continue;
+        other = (other & ~key) ? (other & ~key) : pControl->keys[iKeyIndex];
+        said += "     " + names[i] + ": " + ButtonNames(other);
     }
     pControl->keys[iKeyIndex] = key;
+    ui_notice(std::move(said));
 
     game_values.playerInput.ResetKeys();
 
@@ -204,6 +212,11 @@ void MI_InputControlContainer::Cells(std::vector<UI_Cell>& cells)
 const std::string* MI_InputControlContainer::Title() const
 {
     return &miText->Text();
+}
+
+const char* MI_InputControlContainer::Hint() const
+{
+    return mInputMenu->IsModifying() ? "Press the new button for it" : nullptr;
 }
 
 MenuCodeEnum MI_InputControlContainer::SendInput(CPlayerInput * playerInput)

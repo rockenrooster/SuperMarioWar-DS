@@ -22,9 +22,11 @@ Start it with a loader that passes the ROM's path, such as TWiLight Menu++ or hb
 ## Two consoles
 
 1. Both: **Wireless Play**. One: **Open a Room**, the other: **Join a Room**. Within a few
-   seconds both start at the main menu again, now linked: both see and control the same menus.
+   seconds both show "Connected!" with the other's name. After **Go On** on both, both see and
+   control the same main menu.
 2. Play a few matches with one, then with two players on each console. Note how far apart the
    consoles are, and any message.
-3. Switch one off during a match. The other should say that the player is gone within ten seconds.
+3. Switch one off during a match. The other should say that the connection has ended within ten
+   seconds.
 
 Report the DS models, the flashcart and loader, what you saw, and a photo of any message.
